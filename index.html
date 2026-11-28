@@ -702,7 +702,7 @@ addAlias(['案件名','案件'],'project');
 addAlias(['業者名','業者','対応業者','取引先'],'vendor');
 addAlias(['メーカー名','メーカー'],'maker');
 addAlias(['担当者','担当'],'person');
-addAlias(['見積り価格','見積価格','見積り金額','見積金額','見積り','見積'],'quote');
+addAlias(['見積り価格','見積価格','見積り金額','見積金額','見積り','見積','価格','金額'],'quote');
 addAlias(['最終価格','最終金額','完了価格','完了金額'],'final');
 addAlias(['発生日'],'date');
 addAlias(['店舗名','店舗'],'store');
@@ -842,9 +842,19 @@ function sigOf(it,withDate){
 }
 function recToItem(rec,defTag,defDone,idx,out){
   var tags=rec.tags.slice();if(!tags.length&&defTag)tags=[defTag];
+  rec={created:rec.created,tags:rec.tags,body:rec.body,done:rec.done,attach:rec.attach,f:Object.assign({},rec.f),extra:rec.extra};
+  var rm=String(rec.body||'').match(/^\s*稟議\s*(決済|決裁|承認済?|済|棄却|否決|留保|保留|差戻し?|差し戻し?|申請中|提出中|中)?[\s:：、,，　]*/);
+  if(rm){
+    var w=rm[1]||'',res='未決';
+    if(/決済|決裁|承認|済/.test(w))res='決裁';else if(/棄却|否決/.test(w))res='棄却';else if(/留保|保留/.test(w))res='留保';else if(/差/.test(w))res='差戻';
+    tags=['ringi'];
+    if(!rec.f.ringi_result)rec.f.ringi_result=res;
+    if(!rec.f.ringi_date&&rec.created)rec.f.ringi_date=ymd(rec.created);
+    rec.body=rec.body.slice(rm[0].length).replace(/^\n+/,'');
+  }
   var allowed=keysFor(tags),f={},left=rec.extra.slice();
   Object.keys(rec.f).forEach(function(k){
-    var F=FIELDS[k],raw=rec.f[k],v=raw,lab=labelFor(k,tags);
+    var F=FIELDS[k],raw=rec.f[k],v=raw,lab=labelFor(k,tags).replace(/（.*?）/g,'');
     if(F.t==='money'){v=moneyDigits(raw);if(v===''){left.push(lab+': '+raw);return;}}
     else if(F.t==='date'){var p=parseDateLoose(raw);if(!p){left.push(lab+': '+raw);return;}v=ymd(p);}
     else if(F.t==='select'){
@@ -857,12 +867,64 @@ function recToItem(rec,defTag,defDone,idx,out){
   allowed.forEach(function(k){var F=FIELDS[k];if(F.t==='select'&&!f[k])f[k]=F.opts[0];});
   var body=rec.body;if(left.length){body=(body?body+'\n':'')+left.join('\n');out.leftover++;}
   var hadLeft=left.length>0;
+  if(rm&&body){f.ringi_content=body;body='';}
   var done=rec.done!==null?rec.done:defDone;if(resultDone(f))done=true;
   var created,nodate=false;
   if(rec.created){var p2=rec.created;created=new Date(p2.y,p2.mo-1,p2.d,p2.h,p2.mi,0,idx%1000).toISOString();}
   else{created=new Date().toISOString();nodate=true;out.noDate++;}
   var it={id:uid(),body:body,tags:tags,f:f,attach:rec.attach||'',done:done,doneAt:done?created:null,createdAt:created,updatedAt:created};
   return {it:it,nodate:nodate,hadLeft:hadLeft};
+}
+function parseObsRecs(text,out){
+  text=String(text||'').replace(/^﻿/,'').replace(/\r\n?/g,'\n');
+  text=text.replace(/^---[ \t]*\n[\s\S]*?\n---[ \t]*\n/,'');
+  if(!text.trim()){out.error='貼り付けが空です';return [];}
+  var blocks=[],cur=[];
+  text.split('\n').forEach(function(l){
+    if(/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)){blocks.push(cur);cur=[];}else cur.push(l);
+  });
+  blocks.push(cur);
+  var recs=[],unk={};
+  blocks.forEach(function(lines){
+    var rec=newRec(),key=null,loose=[],any=false;
+    lines.forEach(function(raw){
+      var l=raw.replace(/\s+$/,''),n=normW(l);
+      if(!l.trim()){return;}
+      var cb=n.match(/^\s*[-*]\s*\[(.)\]/);
+      if(cb){rec.done=(cb[1]==='x'||cb[1]==='X');any=true;return;}
+      var dm=n.match(/^[#>\s*]*(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[_\sT]+(\d{1,2}):(\d{2}))?\s*$/);
+      if(dm&&!rec.created){rec.created={y:+dm[1],mo:+dm[2],d:+dm[3],h:+(dm[4]||0),mi:+(dm[5]||0)};any=true;key=null;return;}
+      var kv=l.match(/^\s*([^:：\s][^:：]*?)\s*::\s*(.*)$/);
+      if(kv){
+        key=kv[1].trim();any=true;
+        var v=kv[2].trim(),t=HEADER_ALIAS[normH(key)]||null;
+        if(!t){unk[key]=1;}
+        var ent={k:key,t:t,v:v};
+        (rec._e=rec._e||[]).push(ent);return;
+      }
+      if(key&&rec._e&&rec._e.length){var e=rec._e[rec._e.length-1];e.v+=(e.v?'\n':'')+l.trim();any=true;return;}
+      loose.push(l.trim());
+    });
+    if(!rec.created&&!(rec._e&&rec._e.length))loose=loose.filter(function(x){return !/^#/.test(x);});
+    if(!any&&!loose.length)return;
+    if(!rec.created&&!(rec._e&&rec._e.length)&&!loose.length)return;
+    (rec._e||[]).forEach(function(e){
+      var v=e.v;if(v==='')return;
+      var t=e.t;
+      if(!t){rec.extra.push(e.k+': '+v);return;}
+      if(t==='@body'){rec.body=rec.body?rec.body+'\n'+v:v;}
+      else if(t==='@created'){var p=parseDateLoose(v);if(p&&!rec.created)rec.created=p;else if(!p)rec.extra.push(e.k+': '+v);}
+      else if(t==='@tags'){normW(v).split(/[、,，\/／・;；|\s]+/).forEach(function(tok){var k2=TAGNAME[normH(tok)];if(k2&&rec.tags.indexOf(k2)<0)rec.tags.push(k2);});}
+      else if(t==='@done'){rec.done=truthyCell(v);}
+      else if(t==='@attach'){rec.attach=v;}
+      else{if(FIELDS[t]&&FIELDS[t].t==='text')v=v.replace(/\s*\n+\s*/g,' ');rec.f[t]=v;}
+    });
+    delete rec._e;
+    if(loose.length)rec.body=(rec.body?rec.body+'\n':'')+loose.join('\n');
+    recs.push(rec);
+  });
+  Object.keys(unk).forEach(function(k){if(out.unknownCols.indexOf(k)<0)out.unknownCols.push(k);});
+  return recs;
 }
 var mdRecs=[];
 function parseFrontmatter(text){
@@ -909,6 +971,7 @@ function parseImport(text,mode,defTag,defDone){
   var out={items:[],noDate:0,dup:0,leftover:0,unknownCols:[],error:''};
   var recs;
   if(mode==='md'){recs=mdRecs.slice();if(!recs.length)out.error='Markdownファイルが選ばれていません。「📂 ファイルを選ぶ」で複数選択できます';}
+  else if(mode==='obs')recs=parseObsRecs(text,out);
   else recs=mode==='table'?parseTableRecs(text,out):parseTextRecs(text,out);
   if(out.error)return out;
   var seen={};
@@ -926,7 +989,7 @@ function openImport(){
   var opts='<option value="">メモ（種類なし）</option>'+TAGORDER.map(function(t){return '<option value="'+t+'">'+TAGS[t].icon+' '+esc(TAGS[t].label)+'</option>';}).join('');
   openSheet('<h2>📥 過去メモの取り込み</h2>'+
     '<div class="note">貼り付けて「確認する」を押すと、取り込む前に件数と内容を確認できます。確認だけでは何も変わりません。</div>'+
-    '<div class="field"><label>形式</label><select id="imp_mode"><option value="table">表（1行目に項目名／Excelからコピー・CSV）</option><option value="text">文章（メモとメモの間に --- か === の行）</option><option value="md">Markdownファイル（Obsidian・複数選択可）</option></select></div>'+
+    '<div class="field"><label>形式</label><select id="imp_mode"><option value="table">表（1行目に項目名／Excelからコピー・CSV）</option><option value="text">文章（メモとメモの間に --- か === の行）</option><option value="obs">Obsidian累積ファイル（項目名::内容 の形式）</option><option value="md">Markdownファイル（Obsidian・複数選択可）</option></select></div>'+
     '<div class="field"><label>種類の指定がないものは</label><select id="imp_tag">'+opts+'</select></div>'+
     '<div class="donerow"><input type="checkbox" id="imp_done" checked><label for="imp_done">対応済みとして取り込む（未対応の一覧に過去分が溢れないように）</label></div>'+
     '<div class="field"><label for="imp_text">ここに貼り付け（またはファイルを選ぶ）</label><textarea id="imp_text" style="min-height:140px"></textarea></div>'+
@@ -1049,6 +1112,17 @@ $('sheet').addEventListener('click',function(e){
       var tot=0;fl.forEach(function(f){tot+=f.size;});
       if(tot>8*1024*1024){toast('ファイルが大きすぎます（合計8MBまで）');return;}
       var isMd=fl.every(function(f){return /\.md$/i.test(f.name||'');});
+      if(isMd&&fl.length===1){
+        var r1=new FileReader();
+        r1.onload=function(){
+          var tx=decodeBuf(r1.result);
+          if(/^[^\s:：][^:：\n]*::/m.test(tx)){$('imp_mode').value='obs';$('imp_text').value=tx;}
+          else{mdRecs=[mdToRec(fl[0].name||'',tx,fl[0].lastModified)];$('imp_mode').value='md';$('imp_text').value='（Markdown 1件を読み込み済み）';}
+          toast('読み込みました。「確認する」を押してください');
+        };
+        r1.readAsArrayBuffer(fl[0]);
+        return;
+      }
       if(isMd){
         var done=0,recs=[];
         fl.forEach(function(f,i){
