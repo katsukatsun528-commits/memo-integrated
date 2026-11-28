@@ -95,7 +95,7 @@ main{padding:10px 12px}
 <script>
 (function(){
 'use strict';
-var VERSION='v0.11', VDATE='2026-11-28';
+var VERSION='v0.12', VDATE='2026-11-28';
 var KEY='memo_integrated_v2', META='memo_integrated_meta';
 var MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -129,9 +129,11 @@ var TAGS={
   kikai:{label:'機械',icon:'⚙️',keys:['name','maker','summary','due']},
   hosyu:{label:'保守',icon:'🔧',keys:['store','summary','detail','vendor','action','due','quote','final','note'],
          labels:{vendor:'対応業者',action:'対応内容',due:'対応予定日',quote:'見積り価格（円）',final:'完了価格（円）'}},
+  koji:{label:'工事',icon:'🏗',keys:['store','summary','detail','vendor','action','due','quote','final','note'],
+         labels:{vendor:'対応業者',action:'対応内容',due:'対応予定日',quote:'見積り価格（円）',final:'完了価格（円）'}},
   ringi:{label:'稟議案件',icon:'📑',keys:['store','ringi_date','ringi_result','ringi_decided','ringi_content','note']}
 };
-var TAGORDER=['shodan','kingaku','trouble','kikai','hosyu','ringi'];
+var TAGORDER=['shodan','kingaku','trouble','kikai','hosyu','koji','ringi'];
 var SUGG_KEYS=['vendor','maker','store'];
 var META_KEYS=['project','name','store','vendor','maker','person','summary'];
 
@@ -233,12 +235,12 @@ function metaOf(it){
   META_KEYS.forEach(function(k){if(f[k]&&f[k]!==t)a.push(f[k]);});
   if(f.action)a.push('対応: '+firstLine(f.action).slice(0,50));
   if(f.quote)a.push('見積 '+yen(f.quote));
-  if(f.final)a.push((hasTag(it,'hosyu')&&!hasTag(it,'kingaku')?'完了 ':'最終 ')+yen(f.final));
+  if(f.final)a.push(((hasTag(it,'hosyu')||hasTag(it,'koji'))&&!hasTag(it,'kingaku')?'完了 ':'最終 ')+yen(f.final));
   if(f.amount)a.push('依頼 '+yen(f.amount));
   if(f.date)a.push('発生 '+f.date);
   if(f.ringi_date)a.push('稟議作成 '+f.ringi_date);
   if(f.ringi_decided)a.push('決裁日 '+f.ringi_decided);
-  if(f.due)a.push((hasTag(it,'hosyu')&&!hasTag(it,'kikai')?'対応予定 ':'期限 ')+f.due);
+  if(f.due)a.push(((hasTag(it,'hosyu')||hasTag(it,'koji'))&&!hasTag(it,'kikai')?'対応予定 ':'期限 ')+f.due);
   Object.keys(f).forEach(function(k){if(FIELDS[k]&&FIELDS[k].custom&&f[k])a.push(FIELDS[k].l+': '+(FIELDS[k].t==='money'?yen(f[k]):String(f[k]).split('\n')[0].slice(0,40)));});
   if(it.attach)a.push('📎 '+it.attach);
   return a.join(' ・ ');
@@ -718,7 +720,7 @@ addAlias(['稟議内容'],'ringi_content');
 var TAGNAME={};
 (function(){
   [['商談','shodan'],['価格','kingaku'],['金額','kingaku'],['見積','kingaku'],['見積り','kingaku'],['トラブル','trouble'],['障害','trouble'],
-   ['機械','kikai'],['保守','hosyu'],['メンテナンス','hosyu'],['稟議','ringi'],['稟議案件','ringi']].forEach(function(p){TAGNAME[normH(p[0])]=p[1];});
+   ['機械','kikai'],['保守','hosyu'],['メンテナンス','hosyu'],['稟議','ringi'],['稟議案件','ringi'],['工事','koji']].forEach(function(p){TAGNAME[normH(p[0])]=p[1];});
 })();
 function truthyCell(c){
   var s=normW(c).trim().toLowerCase();
@@ -1021,7 +1023,7 @@ function commitImport(){
 }
 
 /* ================= 振り分け ================= */
-var SORT_RULES=[['ringi',/稟議/],['trouble',/故障|不具合|トラブル|修理|異常|不良/],['hosyu',/保守|点検|メンテ|清掃|定期/],['kingaku',/見積|価格|金額|税込|税抜|円/],['kikai',/新台|入替|機械|台数|導入/],['shodan',/商談|打合せ|打ち合わせ|訪問|面談/]];
+var SORT_RULES=[['ringi',/稟議/],['trouble',/故障|不具合|トラブル|修理|異常|不良/],['koji',/工事|施工|改修|設置|取付|取り付け|増設/],['hosyu',/保守|点検|メンテ|清掃|定期/],['kingaku',/見積|価格|金額|税込|税抜|円/],['kikai',/新台|入替|機械|台数|導入/],['shodan',/商談|打合せ|打ち合わせ|訪問|面談/]];
 var sortState=null;
 function suggestCat(it){
   var txt=normW((it.body||'')+' '+Object.keys(it.f||{}).map(function(k){return it.f[k];}).join(' '));
