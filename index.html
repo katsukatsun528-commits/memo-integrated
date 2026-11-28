@@ -95,7 +95,7 @@ main{padding:10px 12px}
 <script>
 (function(){
 'use strict';
-var VERSION='v0.7', VDATE='2026-11-28';
+var VERSION='v0.9', VDATE='2026-11-28';
 var KEY='memo_integrated_v2', META='memo_integrated_meta';
 var MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -175,11 +175,6 @@ function resultDone(f){f=f||{};return f.status==='完了'||f.ringi_result==='決
 function validISO(s){return typeof s==='string'&&!isNaN(Date.parse(s));}
 function migrate(it){
   if(it.tags.indexOf('hosyu')>=0&&it.tags.indexOf('kikai')<0&&it.f.name&&!it.f.summary){it.f.summary=it.f.name;delete it.f.name;}
-  var allowed=keysFor(it.tags),left=[];
-  Object.keys(it.f).forEach(function(k){
-    if(allowed.indexOf(k)<0){if(it.f[k]!=='')left.push(labelFor(k,it.tags)+': '+it.f[k]);delete it.f[k];}
-  });
-  if(left.length)it.body=(it.body?it.body+'\n':'')+left.join('\n');
 }
 function normalizeItem(n){
   if(!n||typeof n!=='object')return null;
@@ -244,6 +239,7 @@ function metaOf(it){
   if(f.ringi_date)a.push('稟議作成 '+f.ringi_date);
   if(f.ringi_decided)a.push('決裁日 '+f.ringi_decided);
   if(f.due)a.push((hasTag(it,'hosyu')&&!hasTag(it,'kikai')?'対応予定 ':'期限 ')+f.due);
+  Object.keys(f).forEach(function(k){if(FIELDS[k]&&FIELDS[k].custom&&f[k])a.push(FIELDS[k].l+': '+(FIELDS[k].t==='money'?yen(f[k]):String(f[k]).split('\n')[0].slice(0,40)));});
   if(it.attach)a.push('📎 '+it.attach);
   return a.join(' ・ ');
 }
@@ -414,7 +410,7 @@ function toggleTag(t){
         if(v&&!(F.t==='select'&&v===F.opts[0])&&!(F.t==='date'&&F.def==='today'&&v===todayStr()))lost=true;}
     });
     formState.tags.splice(i,1);
-    if(lost)toast('外した種類の入力項目は、保存すると消えます');
+    if(lost)toast('外した種類の項目は非表示になります（入力済みの値は残ります）');
   }else formState.tags.push(t);
   renderTagRow();renderExtras();
 }
@@ -440,7 +436,7 @@ function saveForm(){
   if(formState.id){
     var it=byId(formState.id);if(!it)return;
     var prev=it.f||{};
-    it.body=body;it.tags=tags;it.f=f;it.attach=attach;it.updatedAt=now;
+    it.body=body;it.tags=tags;it.f=Object.assign({},prev,f);it.attach=attach;it.updatedAt=now;
     if(cin&&cin!==toLocalInput(it.createdAt)){var cd=new Date(cin);if(!isNaN(cd))it.createdAt=cd.toISOString();}
     if(resultDone(f)&&!resultDone(prev))done=true;
     if(done&&!it.done)it.doneAt=now;
@@ -486,7 +482,7 @@ function copyText(s,okMsg){
   function fb(){var ta=document.createElement('textarea');ta.value=s;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.focus();ta.select();var ok=false;try{ok=document.execCommand('copy');}catch(e){}document.body.removeChild(ta);toast(ok?okMsg:'コピーできませんでした');}
   if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(function(){toast(okMsg);},fb);}else fb();
 }
-function jsonAll(){return JSON.stringify({app:'memo-integrated',schema:3,version:VERSION,exportedAt:new Date().toISOString(),items:items},null,1);}
+function jsonAll(){return JSON.stringify({app:'memo-integrated',schema:3,version:VERSION,exportedAt:new Date().toISOString(),items:items,cfg:getCfg()},null,1);}
 function markBackup(){var m=getMeta();m.lastBackup=new Date().toISOString();setMeta(m);renderBanner();}
 function downloadBlob(blob,name){
   var url=URL.createObjectURL(blob),a=document.createElement('a');
@@ -515,6 +511,7 @@ function exportFile(){
 function importData(text){
   var obj;
   try{obj=JSON.parse(text);}catch(e){toast('読み込めませんでした（形式が違います）');return;}
+  if(obj&&!Array.isArray(obj)&&obj.cfg)mergeCfg(obj.cfg);
   var arr=Array.isArray(obj)?obj:obj&&obj.items;
   if(!Array.isArray(arr)){toast('データが見つかりません');return;}
   var added=0,upd=0,skipped=0,before=items.slice();
@@ -1023,12 +1020,192 @@ function commitImport(){
   var n=add.length;closeSheet();render();toast(n+'件を取り込みました');
 }
 
+/* ================= Markdown書き出し（Obsidian用・種類ごとに1ファイル） ================= */
+function mdDateStr(iso){var d=new Date(iso);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'_'+pad(d.getHours())+':'+pad(d.getMinutes());}
+function mdFileName(c){return c==='memo'?'メモ':(c==='kingaku'?'価格情報':TAGS[c].label+'メモ');}
+function buildObsMd(c,list){
+  var keys=c==='memo'?[]:keysFor([c]);
+  var sorted=list.slice().sort(function(a,b){return a.createdAt<b.createdAt?1:(a.createdAt>b.createdAt?-1:0);});
+  var out='# '+mdFileName(c)+'\n\n---\n\n';
+  sorted.forEach(function(it){
+    var pairs=keys.map(function(k){
+      var v=(it.f&&it.f[k])||'',F=FIELDS[k];
+      if(F.t==='date')v=String(v).replace(/-/g,'/');
+      if(F.t==='money')v=moneyDigits(v);
+      return [labelFor(k,[c]).replace(/（.*?）/g,''),String(v).replace(/\s+$/,'')];
+    });
+    pairs.splice(Math.min(1,pairs.length),0,['内容',String(it.body||'').replace(/\s+$/,'')]);
+    if(it.attach)pairs.push(['添付',it.attach]);
+    out+='- ['+(it.done?'x':' ')+'] {'+(it.done?'完了済み':'未対応')+'}\n';
+    out+='## '+mdDateStr(it.createdAt)+'\n\n';
+    pairs.forEach(function(pr){out+=pr[0]+'::'+pr[1]+'\n';});
+    out+='\n---\n\n';
+  });
+  return out;
+}
+function deliverFiles(list){
+  function mk(type){var fs=[];try{list.forEach(function(x){fs.push(new File([x.blob],x.name,{type:type}));});}catch(e){return [];}return fs;}
+  var cands=[mk('text/markdown'),mk('text/plain')];
+  for(var i=0;i<cands.length;i++){
+    var fs=cands[i];
+    if(fs.length&&navigator.canShare&&navigator.canShare({files:fs})){
+      navigator.share({files:fs}).then(function(){toast('共有しました');},function(err){
+        if(err&&err.name==='AbortError')return;
+        list.forEach(function(x,j){setTimeout(function(){downloadBlob(x.blob,x.name);},j*400);});
+      });
+      return;
+    }
+  }
+  list.forEach(function(x,j){setTimeout(function(){downloadBlob(x.blob,x.name);},j*400);});
+}
+function openMdExport(){
+  var h='<h2>📝 Markdown書き出し（Obsidian用）</h2><div class="note">種類ごとに1ファイルを作ります。新しい順で、「項目名::内容」の形式です。ファイル名は毎回同じなので、Obsidianのフォルダに保存するとき「置き換える」を選ぶと、上書きできます。</div>';
+  ['memo'].concat(TAGORDER).forEach(function(c){
+    h+='<label class="xrow"><input type="checkbox" data-mcat="'+c+'" checked>'+(c==='memo'?'📝':TAGS[c].icon)+' '+esc(mdFileName(c))+'.md<span class="n">'+itemsForCat(c,{}).length+'件</span></label>';
+  });
+  h+='<div class="btns"><button class="btn pri" data-act="doMd">書き出す</button><button class="btn" data-close>閉じる</button></div>';
+  h+='<div class="note">保存先の選択画面で「ファイルに保存」を選び、Obsidianのフォルダ（iCloud Drive内）を指定してください。拡張子が .txt になった場合は、ファイル名を .md に直してください。</div>';
+  openSheet(h);
+}
+function doMd(){
+  var cats=[];document.querySelectorAll('[data-mcat]').forEach(function(el){if(el.checked)cats.push(el.getAttribute('data-mcat'));});
+  if(!cats.length){toast('出す種類を選んでください');return;}
+  var files=[];
+  cats.forEach(function(c){
+    var l=itemsForCat(c,{});if(!l.length)return;
+    files.push({blob:new Blob([buildObsMd(c,l)],{type:'text/markdown'}),name:mdFileName(c)+'.md'});
+  });
+  if(!files.length){toast('該当するメモがありません');return;}
+  deliverFiles(files);
+}
+
+/* ================= 項目の設定 ================= */
+var CFGKEY='memo_integrated_cfg';
+var DEF_TAGS=JSON.parse(JSON.stringify(TAGS));
+var CFG_TYPES=[['text','文字（1行）'],['textarea','文章（複数行）'],['money','金額'],['date','日付']];
+var cfgState=null;
+function getCfg(){try{return JSON.parse(localStorage.getItem(CFGKEY)||'null')||{};}catch(e){return {};}}
+function setCfg(c){try{localStorage.setItem(CFGKEY,JSON.stringify(c));return true;}catch(e){toast('設定を保存できませんでした');return false;}}
+function applyCfg(c){
+  c=c||{};var cf=c.custom||{};
+  Object.keys(cf).forEach(function(id){
+    var d=cf[id];if(!d||!d.l)return;
+    var t=['text','textarea','money','date'].indexOf(d.t)>=0?d.t:'text';
+    FIELDS[id]={l:String(d.l),t:t,custom:true,mic:t==='textarea'};
+  });
+  Object.keys(TAGS).forEach(function(t){
+    var o=c.tags&&c.tags[t],dft=DEF_TAGS[t];
+    TAGS[t].keys=(o&&Array.isArray(o.keys)?o.keys:dft.keys).filter(function(k){return FIELDS[k];});
+    TAGS[t].labels=(o&&o.labels)?o.labels:(dft.labels||{});
+  });
+}
+function regAliases(){
+  Object.keys(FIELDS).forEach(function(k){if(FIELDS[k].custom)addFieldAlias(FIELDS[k].l,k);});
+  Object.keys(TAGS).forEach(function(t){var lb=TAGS[t].labels||{};Object.keys(lb).forEach(function(k){if(lb[k]&&FIELDS[k])addFieldAlias(lb[k],k);});});
+}
+function addFieldAlias(label,k){var n=normH(label);if(n&&!HEADER_ALIAS[n])HEADER_ALIAS[n]=k;}
+function mergeCfg(bc){
+  if(!bc||typeof bc!=='object')return;
+  var c=getCfg(),changed=false;c.custom=c.custom||{};
+  Object.keys(bc.custom||{}).forEach(function(id){if(!c.custom[id]&&bc.custom[id]&&bc.custom[id].l){c.custom[id]=bc.custom[id];changed=true;}});
+  if(!c.tags&&bc.tags){c.tags=bc.tags;changed=true;}
+  if(changed){setCfg(c);applyCfg(c);regAliases();}
+}
+function cfgReadLabels(){
+  if(!cfgState)return;
+  cfgState.keys.forEach(function(k){var el=$('cl_'+k);if(el)cfgState.labels[k]=el.value.trim();});
+}
+function typeName(t){for(var i=0;i<CFG_TYPES.length;i++)if(CFG_TYPES[i][0]===t)return CFG_TYPES[i][1];return t==='select'?'選択':t;}
+function openCfgList(){
+  cfgState=null;
+  var h='<h2>⚙️ 項目の設定</h2><div class="note">種類を選ぶと、その種類で入力する項目を変えられます（追加・外す・名前変更・順番）。外した項目の入力済みの値は消えず、残ります。</div>';
+  TAGORDER.forEach(function(t){
+    h+='<div class="btns"><button class="btn" data-act="cfgTag" data-t="'+t+'">'+TAGS[t].icon+' '+esc(TAGS[t].label)+'<span style="color:var(--sub);font-size:12px"> （'+TAGS[t].keys.length+'項目）</span></button></div>';
+  });
+  h+='<div class="btns"><button class="btn del" data-act="cfgResetAll">すべて初期設定に戻す</button></div>';
+  h+='<div class="btns"><button class="btn" data-close>閉じる</button></div>';
+  openSheet(h);
+}
+function renderCfgTag(){
+  var t=cfgState.tag,h='<h2>'+TAGS[t].icon+' '+esc(TAGS[t].label)+' の項目</h2>';
+  h+='<div class="note">名前の欄を書き換えると、この種類だけ表示名が変わります。▲▼で順番、✕で外します。</div>';
+  cfgState.keys.forEach(function(k,i){
+    var F=FIELDS[k];
+    h+='<div class="xrow" style="flex-wrap:wrap"><input type="text" id="cl_'+k+'" value="'+esc(cfgState.labels[k]||'')+'" placeholder="'+esc(F.l)+'" style="flex:1;min-width:140px;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:16px">'+
+      '<button type="button" class="chip" data-act="cfgUp" data-i="'+i+'"'+(i===0?' disabled':'')+'>▲</button>'+
+      '<button type="button" class="chip" data-act="cfgDown" data-i="'+i+'"'+(i===cfgState.keys.length-1?' disabled':'')+'>▼</button>'+
+      '<button type="button" class="chip" data-act="cfgDel" data-i="'+i+'">✕</button>'+
+      '<span class="n" style="width:100%;margin:0;font-size:11px">'+esc(typeName(F.t))+(F.custom?' ／ 追加した項目':'')+'</span></div>';
+  });
+  if(!cfgState.keys.length)h+='<div class="note">項目がありません。下から追加してください。</div>';
+  var pool=Object.keys(FIELDS).filter(function(k){return cfgState.keys.indexOf(k)<0;});
+  h+='<div class="tagrow-l" style="margin-top:12px">追加できる項目（タップで追加）</div><div class="tagrow">';
+  if(!pool.length)h+='<span class="note">なし</span>';
+  pool.forEach(function(k){h+='<button type="button" class="chip" data-act="cfgAdd" data-k="'+k+'">＋ '+esc(FIELDS[k].l)+'</button>';});
+  h+='</div>';
+  h+='<div class="tagrow-l">新しい項目を作る</div><div class="field"><input id="cn_name" type="text" placeholder="項目名（例：請求書番号）"></div>'+
+    '<div class="field"><select id="cn_type">'+CFG_TYPES.map(function(x){return '<option value="'+x[0]+'">'+esc(x[1])+'</option>';}).join('')+'</select></div>'+
+    '<div class="btns"><button class="btn" data-act="cfgNew">この項目を作って追加</button></div>';
+  h+='<div class="btns"><button class="btn pri" data-act="cfgSave">保存</button><button class="btn" data-act="cfgBack">戻る</button></div>';
+  h+='<div class="btns"><button class="btn del" data-act="cfgReset">この種類を初期設定に戻す</button></div>';
+  openSheet(h);
+}
+function openCfgTag(t){
+  cfgState={tag:t,keys:TAGS[t].keys.slice(),labels:Object.assign({},TAGS[t].labels||{})};
+  renderCfgTag();
+}
+function cfgAction(a,el){
+  if(a==='cfgOpen'){openCfgList();return;}
+  if(a==='cfgTag'){openCfgTag(el.getAttribute('data-t'));return;}
+  if(a==='cfgResetAll'){
+    var c=getCfg();delete c.tags;setCfg(c);applyCfg(c);regAliases();render();openCfgList();toast('初期設定に戻しました（追加した項目は残ります）');return;
+  }
+  if(!cfgState)return;
+  cfgReadLabels();
+  var i=parseInt(el.getAttribute('data-i'),10);
+  if(a==='cfgBack'){openCfgList();return;}
+  if(a==='cfgUp'&&i>0){var x=cfgState.keys[i];cfgState.keys[i]=cfgState.keys[i-1];cfgState.keys[i-1]=x;}
+  else if(a==='cfgDown'&&i<cfgState.keys.length-1){var y=cfgState.keys[i];cfgState.keys[i]=cfgState.keys[i+1];cfgState.keys[i+1]=y;}
+  else if(a==='cfgDel'){cfgState.keys.splice(i,1);}
+  else if(a==='cfgAdd'){var k=el.getAttribute('data-k');if(FIELDS[k]&&cfgState.keys.indexOf(k)<0)cfgState.keys.push(k);}
+  else if(a==='cfgNew'){
+    var nm=$('cn_name').value.trim(),ty=$('cn_type').value;
+    if(!nm){toast('項目名を入力してください');return;}
+    var dup=Object.keys(FIELDS).filter(function(k){return normH(FIELDS[k].l)===normH(nm);})[0];
+    if(dup){if(cfgState.keys.indexOf(dup)<0)cfgState.keys.push(dup);toast('同じ名前の項目があるため、それを追加しました');}
+    else{
+      var c2=getCfg();c2.custom=c2.custom||{};
+      var id='c_'+Date.now().toString(36);
+      c2.custom[id]={l:nm,t:ty};
+      if(!setCfg(c2))return;
+      FIELDS[id]={l:nm,t:ty,custom:true,mic:ty==='textarea'};
+      addFieldAlias(nm,id);
+      cfgState.keys.push(id);
+    }
+  }
+  else if(a==='cfgReset'){
+    var d=DEF_TAGS[cfgState.tag];
+    cfgState.keys=d.keys.slice();cfgState.labels=Object.assign({},d.labels||{});
+  }
+  else if(a==='cfgSave'){
+    var c3=getCfg();c3.tags=c3.tags||{};
+    var lb={};cfgState.keys.forEach(function(k){if(cfgState.labels[k])lb[k]=cfgState.labels[k];});
+    c3.tags[cfgState.tag]={keys:cfgState.keys.slice(),labels:lb};
+    if(!setCfg(c3))return;
+    applyCfg(c3);regAliases();render();
+    toast('項目を保存しました');openCfgList();return;
+  }
+  renderCfgTag();
+}
+
 /* ================= メニュー ================= */
 function menu(){
   var m=getMeta();
   openSheet('<h2>メニュー</h2>'+
     '<div class="note">データはこの端末のブラウザ内にだけ保存され、外部には送信されません。<br>保存量：約'+Math.round(usageChars/1000)+'KB ／ 最終バックアップ：'+(m.lastBackup?esc(fmtDT(m.lastBackup)):'未実施')+'</div>'+
     '<div class="btns"><button class="btn pri" data-act="xlsxOpen">📊 Excelで一覧を作成</button></div>'+
+    '<div class="btns"><button class="btn" data-act="mdOpen">📝 Markdown書き出し（Obsidian用）</button></div>'+
+    '<div class="btns"><button class="btn" data-act="cfgOpen">⚙️ 項目の設定（追加・削除・名前・順番）</button></div>'+
     '<div class="btns"><button class="btn" data-act="impOpen">📥 過去メモの取り込み</button></div>'+
     '<div class="btns"><button class="btn" data-act="export">💾 バックアップ書き出し</button><button class="btn" data-act="copyjson">JSONをコピー</button></div>'+
     '<div class="btns"><button class="btn" data-act="importfile">📂 バックアップから復元</button><button class="btn" data-act="importpaste">貼り付けて復元</button></div>'+
@@ -1093,6 +1270,7 @@ $('sheet').addEventListener('click',function(e){
   if(t.hasAttribute('data-md')){var it=byId(t.getAttribute('data-md'));if(it)copyText(toMd(it),'Markdownをコピーしました');return;}
   if(t.hasAttribute('data-mic')){startRec(t);return;}
   var a=t.getAttribute('data-act');
+  if(a&&a.indexOf('cfg')===0){cfgAction(a,t);return;}
   if(a==='save')saveForm();
   else if(a==='attachDate'){var ai=$('f_attach'),nw=new Date();if(ai)ai.value=todayStr()+'_'+pad(nw.getHours())+pad(nw.getMinutes())+pad(nw.getSeconds())+'.pdf';}
   else if(a==='attachPaste'){
@@ -1101,6 +1279,8 @@ $('sheet').addEventListener('click',function(e){
     else toast('入力欄を長押しして貼り付けてください');
   }
   else if(a==='xlsxOpen')openExport();
+  else if(a==='mdOpen')openMdExport();
+  else if(a==='doMd')doMd();
   else if(a==='doXlsx')doXlsx();
   else if(a==='impOpen')openImport();
   else if(a==='impPreview')previewImport();
@@ -1155,6 +1335,7 @@ $('sheet').addEventListener('click',function(e){
 
 /* ================= 起動 ================= */
 $('ver').textContent=VERSION+' ／ '+VDATE;
+applyCfg(getCfg());regAliases();
 load();renderChips();renderBanner();render();
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
 try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');}catch(e){}
