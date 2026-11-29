@@ -95,7 +95,7 @@ main{padding:10px 12px}
 <script>
 (function(){
 'use strict';
-var VERSION='v0.12', VDATE='2026-11-28';
+var VERSION='v0.13', VDATE='2026-11-28';
 var KEY='memo_integrated_v2', META='memo_integrated_meta';
 var MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -326,7 +326,7 @@ function render(){
 
 /* ================= 入力フォーム ================= */
 function openSheet(html){$('sheet').innerHTML=html;$('ov').classList.add('open');}
-function closeSheet(){$('ov').classList.remove('open');stopRec();formState=null;pendingImport=null;}
+function closeSheet(){$('ov').classList.remove('open');stopRec();formState=null;pendingImport=null;cfgReturn=null;}
 function suggestions(key){
   var tags=formState?formState.tags:[],seen={},out=[];
   items.slice().sort(function(a,b){return a.updatedAt<b.updatedAt?1:-1;}).forEach(function(it){
@@ -386,16 +386,17 @@ function renderTagRow(){
   TAGORDER.forEach(function(t){h+='<button type="button" class="chip'+(formState.tags.indexOf(t)>=0?' on':'')+'" data-tag="'+t+'">'+TAGS[t].icon+' '+esc(TAGS[t].label)+'</button>';});
   $('tagrow').innerHTML=h;
 }
-function openForm(id){
+function openForm(id,dr){
   var it=id?byId(id):null;
-  formState={id:id||'',isNew:!it,tags:it?(it.tags||[]).slice():[],f:it?Object.assign({},it.f||{}):{}};
+  formState=dr?{id:dr.id,isNew:dr.isNew,tags:dr.tags.slice(),f:Object.assign({},dr.f)}:{id:id||'',isNew:!it,tags:it?(it.tags||[]).slice():[],f:it?Object.assign({},it.f||{}):{}};
   var h='<h2>'+(it?'編集':'新規メモ')+'</h2>';
-  h+='<div class="donerow"><input type="checkbox" id="f_done"'+(it&&it.done?' checked':'')+'><label for="f_done">対応済み ✅</label></div>';
-  h+='<div class="field"><label for="f_body">メモ・内容（文字入力／音声入力）</label><div class="microw"><textarea id="f_body" style="min-height:120px">'+esc(it?it.body:'')+'</textarea><button type="button" class="mic" data-mic="f_body" aria-label="音声入力">🎤</button></div></div>';
-  h+='<div class="field"><label for="f_attach">📎 添付ファイル名（ショートカットで保存したPDF・画像）</label><input id="f_attach" type="text" value="'+esc(it&&it.attach||'')+'" placeholder="例: 2026-11-28_161200.pdf"><div class="sugg"><button type="button" class="chip" data-act="attachPaste">📋 貼り付け</button><button type="button" class="chip" data-act="attachDate">＋今の日時</button></div></div>';
+  h+='<div class="donerow"><input type="checkbox" id="f_done"'+((dr?dr.done:(it&&it.done))?' checked':'')+'><label for="f_done">対応済み ✅</label></div>';
+  h+='<div class="field"><label for="f_body">メモ・内容（文字入力／音声入力）</label><div class="microw"><textarea id="f_body" style="min-height:120px">'+esc(dr?dr.body:(it?it.body:''))+'</textarea><button type="button" class="mic" data-mic="f_body" aria-label="音声入力">🎤</button></div></div>';
+  h+='<div class="field"><label for="f_attach">📎 添付ファイル名（ショートカットで保存したPDF・画像）</label><input id="f_attach" type="text" value="'+esc(dr?dr.attach:(it&&it.attach||''))+'" placeholder="例: 2026-11-28_161200.pdf"><div class="sugg"><button type="button" class="chip" data-act="attachPaste">📋 貼り付け</button><button type="button" class="chip" data-act="attachDate">＋今の日時</button></div></div>';
   h+='<div class="tagrow-l">種類を選ぶと、必要な項目が出ます（複数選択OK・なしでもOK）</div><div class="tagrow" id="tagrow"></div>';
   h+='<div class="extras" id="extras"></div>';
-  h+='<div class="field"><label for="f_created">記録日時（過去のメモは、ここで日付を変えられます）</label><input id="f_created" type="datetime-local" value="'+esc(toLocalInput(it?it.createdAt:new Date().toISOString()))+'"></div>';
+  h+='<div class="btns" style="margin:0 0 12px"><button type="button" class="btn" data-act="formCfg">⚙️ 入力項目を変更（追加・外す・名前）</button></div>';
+  h+='<div class="field"><label for="f_created">記録日時（過去のメモは、ここで日付を変えられます）</label><input id="f_created" type="datetime-local" value="'+esc(dr&&dr.created?dr.created:toLocalInput(it?it.createdAt:new Date().toISOString()))+'"></div>';
   if(it)h+='<div class="note">最終更新: '+esc(fmtDT(it.updatedAt))+'</div>';
   h+='<div class="btns"><button class="btn pri" data-act="save">保存</button><button class="btn" data-close>閉じる</button></div>';
   if(it)h+='<div class="btns"><button class="btn" data-md="'+it.id+'">Markdownでコピー</button><button class="btn del" data-del="'+it.id+'">削除</button></div>';
@@ -1206,11 +1207,20 @@ function doMd(){
   deliverFiles(files);
 }
 
+function formCfg(){
+  if(!formState)return;
+  readExtras();
+  if(!formState.tags.length){toast('先に上の「種類」を選んでください');return;}
+  cfgReturn={id:formState.id,isNew:formState.isNew,tags:formState.tags.slice(),f:Object.assign({},formState.f),body:$('f_body').value,attach:$('f_attach').value,done:$('f_done').checked,created:$('f_created').value};
+  if(formState.tags.length===1)openCfgTag(formState.tags[0]);else openCfgList();
+}
+function restoreForm(){var d=cfgReturn;cfgReturn=null;if(d)openForm(d.id,d);else closeSheet();}
+
 /* ================= 項目の設定 ================= */
 var CFGKEY='memo_integrated_cfg';
 var DEF_TAGS=JSON.parse(JSON.stringify(TAGS));
 var CFG_TYPES=[['text','文字（1行）'],['textarea','文章（複数行）'],['money','金額'],['date','日付']];
-var cfgState=null;
+var cfgState=null,cfgReturn=null;
 function getCfg(){try{return JSON.parse(localStorage.getItem(CFGKEY)||'null')||{};}catch(e){return {};}}
 function setCfg(c){try{localStorage.setItem(CFGKEY,JSON.stringify(c));return true;}catch(e){toast('設定を保存できませんでした');return false;}}
 function applyCfg(c){
@@ -1245,7 +1255,7 @@ function cfgReadLabels(){
 function typeName(t){for(var i=0;i<CFG_TYPES.length;i++)if(CFG_TYPES[i][0]===t)return CFG_TYPES[i][1];return t==='select'?'選択':t;}
 function openCfgList(){
   cfgState=null;
-  var h='<h2>⚙️ 項目の設定</h2><div class="note">種類を選ぶと、その種類で入力する項目を変えられます（追加・外す・名前変更・順番）。外した項目の入力済みの値は消えず、残ります。</div>';
+  var h=(cfgReturn?'<div class="btns"><button class="btn pri" data-act="cfgReturn">← 入力画面に戻る</button></div>':'')+'<h2>⚙️ 項目の設定</h2><div class="note">種類を選ぶと、その種類で入力する項目を変えられます（追加・外す・名前変更・順番）。外した項目の入力済みの値は消えず、残ります。</div>';
   TAGORDER.forEach(function(t){
     h+='<div class="btns"><button class="btn" data-act="cfgTag" data-t="'+t+'">'+TAGS[t].icon+' '+esc(TAGS[t].label)+'<span style="color:var(--sub);font-size:12px"> （'+TAGS[t].keys.length+'項目）</span></button></div>';
   });
@@ -1282,7 +1292,8 @@ function openCfgTag(t){
   renderCfgTag();
 }
 function cfgAction(a,el){
-  if(a==='cfgOpen'){openCfgList();return;}
+  if(a==='cfgOpen'){cfgReturn=null;openCfgList();return;}
+  if(a==='cfgReturn'){restoreForm();return;}
   if(a==='cfgTag'){openCfgTag(el.getAttribute('data-t'));return;}
   if(a==='cfgResetAll'){
     var c=getCfg();delete c.tags;setCfg(c);applyCfg(c);regAliases();render();openCfgList();toast('初期設定に戻しました（追加した項目は残ります）');return;
@@ -1320,7 +1331,7 @@ function cfgAction(a,el){
     c3.tags[cfgState.tag]={keys:cfgState.keys.slice(),labels:lb};
     if(!setCfg(c3))return;
     applyCfg(c3);regAliases();render();
-    toast('項目を保存しました');openCfgList();return;
+    toast('項目を保存しました');if(cfgReturn){restoreForm();return;}openCfgList();return;
   }
   renderCfgTag();
 }
@@ -1410,6 +1421,7 @@ $('sheet').addEventListener('click',function(e){
     if(navigator.clipboard&&navigator.clipboard.readText){navigator.clipboard.readText().then(function(x){if(ao&&x)ao.value=x.trim();},function(){toast('入力欄を長押しして貼り付けてください');});}
     else toast('入力欄を長押しして貼り付けてください');
   }
+  else if(a==='formCfg')formCfg();
   else if(a==='xlsxOpen')openExport();
   else if(a==='mdOpen')openMdExport();
   else if(a==='sortOpen')openSort();
