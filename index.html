@@ -73,6 +73,8 @@ main{padding:10px 12px}
 .xrow span.n{margin-left:auto;font-size:12px;color:var(--sub)}
 .daterow{display:flex;gap:8px;align-items:center}
 .daterow input{flex:1}
+.optgrid{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.optc{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 12px;font-size:15px}.optc input{width:22px;height:22px;accent-color:var(--pri)}
+.secl{font-size:13px;color:var(--sub);margin:12px 0 6px}
 .toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:40;display:none;max-width:90vw;text-align:center}
 </style>
 </head>
@@ -95,7 +97,7 @@ main{padding:10px 12px}
 <script>
 (function(){
 'use strict';
-var VERSION='v0.13', VDATE='2026-11-28';
+var VERSION='v0.14', VDATE='2026-11-30';
 var KEY='memo_integrated_v2', META='memo_integrated_meta';
 var MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -105,8 +107,8 @@ var FIELDS={
   vendor:{l:'業者名',t:'text'},
   maker:{l:'メーカー名',t:'text'},
   person:{l:'担当者',t:'text'},
-  quote:{l:'見積り価格（円）',t:'money'},
-  final:{l:'最終価格（任意・円）',t:'money'},
+  quote:{l:'見積価格（円）',t:'money'},
+  final:{l:'最終価格（円）',t:'money'},
   date:{l:'発生日',t:'date',def:'today'},
   store:{l:'店舗名',t:'text'},
   action:{l:'対処内容',t:'textarea',mic:true},
@@ -116,6 +118,7 @@ var FIELDS={
   summary:{l:'概要',t:'text'},
   detail:{l:'詳細',t:'textarea',mic:true},
   due:{l:'期限',t:'date'},
+  plan:{l:'予定日',t:'date'},
   note:{l:'備考',t:'textarea',mic:true},
   ringi_date:{l:'稟議作成日',t:'date',def:'today'},
   ringi_result:{l:'稟議結果',t:'select',opts:['未決','決裁','留保','棄却','差戻']},
@@ -124,18 +127,22 @@ var FIELDS={
 };
 var TAGS={
   shodan:{label:'商談',icon:'🤝',keys:['vendor','project']},
-  kingaku:{label:'価格',icon:'💴',keys:['maker','vendor','person','quote','final','note']},
+  kikai:{label:'機械',icon:'⚙️',keys:['name','maker','due']},
   trouble:{label:'トラブル',icon:'🛠',keys:['date','store','action','vendor','status','amount','note']},
-  kikai:{label:'機械',icon:'⚙️',keys:['name','maker','summary','due']},
-  hosyu:{label:'保守',icon:'🔧',keys:['store','summary','detail','vendor','action','due','quote','final','note'],
-         labels:{vendor:'対応業者',action:'対応内容',due:'対応予定日',quote:'見積り価格（円）',final:'完了価格（円）'}},
-  koji:{label:'工事',icon:'🏗',keys:['store','summary','detail','vendor','action','due','quote','final','note'],
-         labels:{vendor:'対応業者',action:'対応内容',due:'対応予定日',quote:'見積り価格（円）',final:'完了価格（円）'}},
+  hosyu:{label:'保守',icon:'🔧',keys:['store','detail','vendor','action','due','quote','final','note'],
+         labels:{vendor:'対応業者',action:'対応内容',due:'対応予定日',final:'完了価格（円）'}},
+  kingaku:{label:'価格',icon:'💴',keys:['maker','vendor','person','quote','final','note']},
+  sagyo:{label:'作業',icon:'🧰',keys:['store','action','vendor','due','note'],
+         labels:{action:'作業内容',due:'作業予定日'}},
+  koji:{label:'工事',icon:'🏗',keys:['store','detail','vendor','action','due','quote','final','note'],
+         labels:{vendor:'対応業者',action:'対応内容',due:'対応予定日',final:'完了価格（円）'}},
   ringi:{label:'稟議案件',icon:'📑',keys:['store','ringi_date','ringi_result','ringi_decided','ringi_content','note']}
 };
-var TAGORDER=['shodan','kingaku','trouble','kikai','hosyu','koji','ringi'];
+var TAGORDER=['shodan','kikai','trouble','hosyu','kingaku','sagyo','koji','ringi'];
+var OPTS=[{id:'vm',label:'業者名・メーカー名',keys:['vendor','maker']},{id:'due',label:'期限',keys:['due']},{id:'plan',label:'予定日',keys:['plan']},{id:'date',label:'発生日',keys:['date']},{id:'quote',label:'見積価格',keys:['quote']},{id:'final',label:'最終価格',keys:['final']}];
+var SC_OPEN='添付を開く';
 var SUGG_KEYS=['vendor','maker','store'];
-var META_KEYS=['project','name','store','vendor','maker','person','summary'];
+var META_KEYS=['project','name','store','vendor','maker','person'];
 
 /* ================= 共通関数 ================= */
 function $(id){return document.getElementById(id);}
@@ -161,9 +168,19 @@ var renderLimit=100, formState=null, pendingImport=null;
 /* ---- 種類ごとの項目 ---- */
 function keysFor(tags){
   var out=[];
-  TAGORDER.forEach(function(t){if(tags.indexOf(t)>=0)TAGS[t].keys.forEach(function(k){if(out.indexOf(k)<0)out.push(k);});});
+  TAGORDER.forEach(function(t){if(tags.indexOf(t)>=0)TAGS[t].keys.forEach(function(k){if(k!=='summary'&&out.indexOf(k)<0)out.push(k);});});
   var i=out.indexOf('note');if(i>=0){out.splice(i,1);out.push('note');}
   return out;
+}
+function activeKeys(tags,opts){
+  var out=keysFor(tags).filter(function(k){return k!=='note';}),hasNote=keysFor(tags).indexOf('note')>=0;
+  OPTS.forEach(function(g){if((opts||[]).indexOf(g.id)>=0)g.keys.forEach(function(k){if(out.indexOf(k)<0)out.push(k);});});
+  if(hasNote)out.push('note');
+  return out;
+}
+function initOpts(tags,f){
+  var cat=keysFor(tags);
+  return OPTS.filter(function(g){return g.keys.some(function(k){return f&&f[k];})&&g.keys.some(function(k){return cat.indexOf(k)<0;});}).map(function(g){return g.id;});
 }
 function labelFor(k,tags){
   for(var i=0;i<TAGORDER.length;i++){var t=TAGORDER[i];
@@ -186,7 +203,7 @@ function normalizeItem(n){
   if(n.f&&typeof n.f==='object'){Object.keys(n.f).forEach(function(k){if(FIELDS[k]&&n.f[k]!=null)f[k]=String(n.f[k]);});}
   var id=(typeof n.id==='string'&&n.id)?n.id:uid();usedIds[id]=1;
   var created=validISO(n.createdAt)?n.createdAt:new Date().toISOString();
-  var it={id:id,body:typeof n.body==='string'?n.body:'',tags:tags,f:f,attach:typeof n.attach==='string'?n.attach:'',
+  var it={id:id,title:typeof n.title==='string'?n.title:'',body:typeof n.body==='string'?n.body:'',tags:tags,f:f,attach:typeof n.attach==='string'?n.attach:'',
     done:!!n.done,doneAt:validISO(n.doneAt)?n.doneAt:null,createdAt:created,updatedAt:validISO(n.updatedAt)?n.updatedAt:created};
   if(it.done&&!it.doneAt)it.doneAt=it.updatedAt;
   migrate(it);
@@ -225,11 +242,14 @@ function dueState(it){
 }
 function titleOf(it){
   var f=it.f||{};
+  if(it.title)return it.title;
   return firstLine(it.body)||firstLine(f.ringi_content)||f.project||f.name||firstLine(f.summary)||firstLine(f.detail)||f.vendor||f.store||f.maker||'(無題)';
 }
 function metaOf(it){
   var f=it.f||{},a=[],t=titleOf(it);
-  if(it.body&&restLines(it.body))a.push(restLines(it.body).slice(0,70));
+  if(f.summary&&f.summary!==t)a.push(firstLine(f.summary).slice(0,60));
+  var bl=it.title?(firstLine(it.body)+(restLines(it.body)?' '+restLines(it.body):'')).trim():restLines(it.body);
+  if(bl)a.push(bl.slice(0,70));
   if(f.ringi_content&&firstLine(f.ringi_content)!==t)a.push(firstLine(f.ringi_content).slice(0,60));
   if(f.detail&&firstLine(f.detail)!==t)a.push(firstLine(f.detail).slice(0,60));
   META_KEYS.forEach(function(k){if(f[k]&&f[k]!==t)a.push(f[k]);});
@@ -247,9 +267,9 @@ function metaOf(it){
 }
 var hayCache={};
 function haystack(it){
-  var stamp=it.updatedAt+'|'+it.done+'|'+it.attach,c=hayCache[it.id];
+  var stamp=it.updatedAt+'|'+it.done+'|'+it.attach+'|'+(it.title||''),c=hayCache[it.id];
   if(c&&c.s===stamp)return c.h;
-  var s=[it.body||'',it.attach||'',it.done?'対応済み':'未対応'];
+  var s=[it.title||'',it.body||'',it.attach||'',it.done?'対応済み':'未対応'];
   (it.tags||[]).forEach(function(t){s.push(TAGS[t].label);});
   if(!(it.tags||[]).length)s.push('メモ');
   var f=it.f||{};for(var k in f)s.push(f[k]);
@@ -318,7 +338,7 @@ function render(){
       '<div class="body" data-open="'+it.id+'"><div class="line1">'+b+'</div>'+
       '<div class="title">'+esc(titleOf(it))+'</div>'+
       (sub?'<div class="subl">'+esc(sub)+'</div>':'')+
-      '<div class="date">'+esc(fmtDT(it.createdAt))+(it.done&&it.doneAt?' ／ ✅ '+esc(fmtDT(it.doneAt)):'')+'</div></div></div>';
+      '<div class="date">'+esc(fmtDT(it.createdAt))+(it.done&&it.doneAt?' ／ ✅ '+esc(fmtDT(it.doneAt)):'')+'</div>'+(it.attach?'<div style="margin-top:6px"><button type="button" class="chip" style="padding:5px 10px;font-size:13px" data-attach="'+esc(it.attach)+'">📎 開く</button></div>':'')+'</div></div>';
   });
   if(list.length>shown.length)h+='<button class="btn" style="width:100%" data-more>さらに表示（残り'+(list.length-shown.length)+'件）</button>';
   $('list').innerHTML=h;
@@ -331,7 +351,7 @@ function suggestions(key){
   var tags=formState?formState.tags:[],seen={},out=[];
   items.slice().sort(function(a,b){return a.updatedAt<b.updatedAt?1:-1;}).forEach(function(it){
     var v=it.f&&it.f[key];if(!v)return;
-    if(key!=='store'){
+    if(key!=='store'&&tags.length){
       var hit=(it.tags||[]).some(function(t){return tags.indexOf(t)>=0;});
       if(!hit)return;
     }
@@ -366,7 +386,7 @@ function readExtras(){
   Object.keys(FIELDS).forEach(function(k){var el=$('x_'+k);if(el)formState.f[k]=el.value;});
 }
 function renderExtras(){
-  var keys=keysFor(formState.tags),h='';
+  var keys=activeKeys(formState.tags,formState.opts),h='';
   keys.forEach(function(k){
     var F=FIELDS[k],v=formState.f[k];
     if(v==null||v===''){
@@ -379,67 +399,104 @@ function renderExtras(){
   });
   $('extras').innerHTML=h;
   $('extras').style.display=keys.length?'block':'none';
+  $('extrasl').style.display=keys.length?'block':'none';
   SUGG_KEYS.forEach(refreshSugg);
 }
+function renderOptRow(){
+  var cat=keysFor(formState.tags),h='';
+  OPTS.forEach(function(g){
+    if(!g.keys.some(function(k){return cat.indexOf(k)<0;}))return;
+    h+='<label class="optc"><input type="checkbox" data-opt="'+g.id+'"'+(formState.opts.indexOf(g.id)>=0?' checked':'')+'><span>'+esc(g.label)+'</span></label>';
+  });
+  $('optrow').innerHTML=h;
+  $('optwrap').style.display=h?'block':'none';
+}
 function renderTagRow(){
-  var h='';
+  var h='<button type="button" class="chip'+(formState.tags.length?'':' on')+'" data-tag="memo">📝 メモ</button>';
   TAGORDER.forEach(function(t){h+='<button type="button" class="chip'+(formState.tags.indexOf(t)>=0?' on':'')+'" data-tag="'+t+'">'+TAGS[t].icon+' '+esc(TAGS[t].label)+'</button>';});
   $('tagrow').innerHTML=h;
 }
 function openForm(id,dr){
   var it=id?byId(id):null;
-  formState=dr?{id:dr.id,isNew:dr.isNew,tags:dr.tags.slice(),f:Object.assign({},dr.f)}:{id:id||'',isNew:!it,tags:it?(it.tags||[]).slice():[],f:it?Object.assign({},it.f||{}):{}};
+  var tags0=dr?dr.tags.slice():(it?(it.tags||[]).slice():[]),f0=dr?Object.assign({},dr.f):(it?Object.assign({},it.f||{}):{});
+  formState={id:dr?dr.id:(id||''),isNew:dr?dr.isNew:!it,tags:tags0,f:f0,opts:dr&&dr.opts?dr.opts.slice():initOpts(tags0,f0)};
   var h='<h2>'+(it?'編集':'新規メモ')+'</h2>';
   h+='<div class="donerow"><input type="checkbox" id="f_done"'+((dr?dr.done:(it&&it.done))?' checked':'')+'><label for="f_done">対応済み ✅</label></div>';
-  h+='<div class="field"><label for="f_body">メモ・内容（文字入力／音声入力）</label><div class="microw"><textarea id="f_body" style="min-height:120px">'+esc(dr?dr.body:(it?it.body:''))+'</textarea><button type="button" class="mic" data-mic="f_body" aria-label="音声入力">🎤</button></div></div>';
-  h+='<div class="field"><label for="f_attach">📎 添付ファイル名（ショートカットで保存したPDF・画像）</label><input id="f_attach" type="text" value="'+esc(dr?dr.attach:(it&&it.attach||''))+'" placeholder="例: 2026-11-28_161200.pdf"><div class="sugg"><button type="button" class="chip" data-act="attachPaste">📋 貼り付け</button><button type="button" class="chip" data-act="attachDate">＋今の日時</button></div></div>';
-  h+='<div class="tagrow-l">種類を選ぶと、必要な項目が出ます（複数選択OK・なしでもOK）</div><div class="tagrow" id="tagrow"></div>';
-  h+='<div class="extras" id="extras"></div>';
+  h+='<div class="secl" style="margin-top:0">分類（タップで選択。メモ＝分類なし）</div><div class="tagrow" id="tagrow"></div>';
+  h+='<div class="field"><label for="f_title">表題（一覧の1番上に表示されます）</label><input id="f_title" type="text" value="'+esc(dr?dr.title:(it&&it.title||''))+'"></div>';
+  h+=fieldHTML('summary',f0.summary||'');
+  h+='<div class="field"><label for="f_body">内容（長文OK・音声入力OK）</label><div class="microw"><textarea id="f_body" style="min-height:140px">'+esc(dr?dr.body:(it?it.body:''))+'</textarea><button type="button" class="mic" data-mic="f_body" aria-label="音声入力">🎤</button></div></div>';
+  h+='<div class="field"><label for="f_attach">📎 添付（ショートカットで保存したPDF・画像のファイル名）</label><input id="f_attach" type="text" value="'+esc(dr?dr.attach:(it&&it.attach||''))+'" placeholder="例: 2026-11-28_161200.pdf"><div class="sugg"><button type="button" class="chip" data-act="attachPaste">📋 貼り付け</button><button type="button" class="chip" data-act="attachDate">＋今の日時</button><button type="button" class="chip" data-act="attachOpen">🔍 開いて確認</button></div></div>';
+  h+='<div id="optwrap"><div class="secl">追加する項目（チェックすると入力欄が出ます）</div><div class="optgrid" id="optrow"></div></div>';
+  h+='<div class="secl" id="extrasl">分類ごとの項目</div><div class="extras" id="extras"></div>';
   h+='<div class="btns" style="margin:0 0 12px"><button type="button" class="btn" data-act="formCfg">⚙️ 入力項目を変更（追加・外す・名前）</button></div>';
-  h+='<div class="field"><label for="f_created">記録日時（過去のメモは、ここで日付を変えられます）</label><input id="f_created" type="datetime-local" value="'+esc(dr&&dr.created?dr.created:toLocalInput(it?it.createdAt:new Date().toISOString()))+'"></div>';
+  h+='<div class="field"><label for="f_created">記録日（自動で入ります。過去のメモは変更できます）</label><input id="f_created" type="datetime-local" value="'+esc(dr&&dr.created?dr.created:toLocalInput(it?it.createdAt:new Date().toISOString()))+'"></div>';
   if(it)h+='<div class="note">最終更新: '+esc(fmtDT(it.updatedAt))+'</div>';
   h+='<div class="btns"><button class="btn pri" data-act="save">保存</button><button class="btn" data-close>閉じる</button></div>';
   if(it)h+='<div class="btns"><button class="btn" data-md="'+it.id+'">Markdownでコピー</button><button class="btn del" data-del="'+it.id+'">削除</button></div>';
   openSheet(h);
-  renderTagRow();renderExtras();
+  renderTagRow();renderOptRow();renderExtras();
 }
 function toggleTag(t){
   readExtras();
-  var i=formState.tags.indexOf(t);
-  if(i>=0){
-    var rest=formState.tags.filter(function(x){return x!==t;}),keep=keysFor(rest),lost=false;
-    keysFor(formState.tags).forEach(function(k){
-      if(keep.indexOf(k)<0){var F=FIELDS[k],v=formState.f[k];
-        if(v&&!(F.t==='select'&&v===F.opts[0])&&!(F.t==='date'&&F.def==='today'&&v===todayStr()))lost=true;}
-    });
-    formState.tags.splice(i,1);
-    if(lost)toast('外した種類の項目は非表示になります（入力済みの値は残ります）');
-  }else formState.tags.push(t);
-  renderTagRow();renderExtras();
+  if(t==='memo'){formState.tags=[];}
+  else{
+    var i=formState.tags.indexOf(t);
+    if(i>=0){
+      var rest=formState.tags.filter(function(x){return x!==t;}),keep=keysFor(rest),lost=false;
+      keysFor(formState.tags).forEach(function(k){
+        if(keep.indexOf(k)<0){var F=FIELDS[k],v=formState.f[k];
+          if(v&&!(F.t==='select'&&v===F.opts[0])&&!(F.t==='date'&&F.def==='today'&&v===todayStr()))lost=true;}
+      });
+      formState.tags.splice(i,1);
+      if(lost)toast('外した分類の項目は非表示になります（入力済みの値は残ります）');
+    }else formState.tags.push(t);
+  }
+  formState.opts=formState.opts.filter(function(id){var g=OPTS.filter(function(x){return x.id===id;})[0],cat=keysFor(formState.tags);return g&&g.keys.some(function(k){return cat.indexOf(k)<0;});}).concat(initOpts(formState.tags,formState.f).filter(function(id){return formState.opts.indexOf(id)<0;}));
+  renderTagRow();renderOptRow();renderExtras();
+}
+function toggleOpt(id,on){
+  readExtras();
+  var g=OPTS.filter(function(x){return x.id===id;})[0];if(!g)return;
+  var ix=formState.opts.indexOf(id);
+  if(on){if(ix<0)formState.opts.push(id);}
+  else{
+    if(ix>=0)formState.opts.splice(ix,1);
+    var cat=keysFor(formState.tags),had=false;
+    g.keys.forEach(function(k){if(cat.indexOf(k)<0){if(formState.f[k])had=true;formState.f[k]='';}});
+    if(had)toast('入力した値は消しました');
+  }
+  renderExtras();
+}
+function openAttach(name){
+  name=String(name||'').trim();
+  if(!name){toast('添付ファイル名が空です');return;}
+  location.href='shortcuts://run-shortcut?name='+encodeURIComponent(SC_OPEN)+'&input=text&text='+encodeURIComponent(name);
 }
 function saveForm(){
   readExtras();
-  var body=$('f_body').value.replace(/\s+$/,''),attach=$('f_attach').value.trim(),done=$('f_done').checked;
+  var title=$('f_title').value.trim(),body=$('f_body').value.replace(/\s+$/,''),attach=$('f_attach').value.trim(),done=$('f_done').checked;
   var now=new Date().toISOString(),cin=$('f_created').value;
-  var keys=keysFor(formState.tags),f={};
+  var keys=activeKeys(formState.tags,formState.opts).concat(['summary']),f={};
   keys.forEach(function(k){
     var v=formState.f[k];v=(v==null)?'':String(v);
     if(FIELDS[k].t==='money')v=moneyDigits(v);else if(FIELDS[k].t==='text')v=v.trim();
     f[k]=v;
   });
-  var hasAny=body!==''||attach!==''||keys.some(function(k){
+  OPTS.forEach(function(g){g.keys.forEach(function(k){if(keys.indexOf(k)<0&&formState.f[k]==='')f[k]='';});});
+  var hasAny=title!==''||body!==''||attach!==''||keys.some(function(k){
     var F=FIELDS[k],v=f[k];
     if(v==='')return false;
     if(F.t==='select'&&v===F.opts[0])return false;
     if(F.t==='date'&&F.def==='today'&&formState.isNew&&v===todayStr())return false;
     return true;
   });
-  if(!hasAny){toast('内容を入力してください');return;}
+  if(!hasAny){toast('表題か内容を入力してください');return;}
   var tags=formState.tags.slice();
   if(formState.id){
     var it=byId(formState.id);if(!it)return;
     var prev=it.f||{};
-    it.body=body;it.tags=tags;it.f=Object.assign({},prev,f);it.attach=attach;it.updatedAt=now;
+    it.title=title;it.body=body;it.tags=tags;it.f=Object.assign({},prev,f);it.attach=attach;it.updatedAt=now;
     if(cin&&cin!==toLocalInput(it.createdAt)){var cd=new Date(cin);if(!isNaN(cd))it.createdAt=cd.toISOString();}
     if(resultDone(f)&&!resultDone(prev))done=true;
     if(done&&!it.done)it.doneAt=now;
@@ -448,7 +505,7 @@ function saveForm(){
   }else{
     if(resultDone(f))done=true;
     var created=now;if(cin){var cd2=new Date(cin);if(!isNaN(cd2))created=cd2.toISOString();}
-    items.push({id:uid(),body:body,tags:tags,f:f,attach:attach,done:done,doneAt:done?now:null,createdAt:created,updatedAt:now});
+    items.push({id:uid(),title:title,body:body,tags:tags,f:f,attach:attach,done:done,doneAt:done?now:null,createdAt:created,updatedAt:now});
   }
   if(save()){closeSheet();render();toast('保存しました');}
 }
@@ -474,6 +531,7 @@ function toMd(it){
   if(it.body)md+='\n'+it.body+'\n';
   if(it.attach)md+='\n- 添付: '+it.attach;
   var f=it.f||{};
+  if(f.summary)md+='\n- 概要: '+String(f.summary).replace(/\n/g,' ');
   keysFor(it.tags||[]).forEach(function(k){
     var v=f[k];if(v===''||v==null)return;
     if(FIELDS[k].t==='money')v=yen(v);
@@ -638,14 +696,22 @@ function itemsForCat(cat,o){
     return true;
   });
 }
+function extraKeysWithData(base,list){
+  var out=[];
+  OPTS.forEach(function(g){g.keys.forEach(function(k){
+    if(base.indexOf(k)<0&&out.indexOf(k)<0&&list.some(function(it){return it.f&&it.f[k];}))out.push(k);
+  });});
+  return out;
+}
 function makeSheet(cat,list){
-  var keys=cat==='memo'?[]:keysFor([cat]);
-  var header=['記録日時','対応済み'].concat(keys.map(function(k){return labelFor(k,[cat]);}),[cat==='memo'?'メモ':'内容・メモ','添付ファイル名']);
-  var types=['dt','flag'].concat(keys.map(function(k){return FIELDS[k].t;}),['long','text']);
+  var base=cat==='memo'?[]:keysFor([cat]),keys=base.filter(function(k){return k!=='note';}).concat(extraKeysWithData(base,list));
+  if(base.indexOf('note')>=0)keys.push('note');
+  var header=['記録日時','対応済み','表題','概要'].concat(keys.map(function(k){return labelFor(k,[cat]);}),[cat==='memo'?'メモ':'内容・メモ','添付ファイル名']);
+  var types=['dt','flag','text','text'].concat(keys.map(function(k){return FIELDS[k].t;}),['long','text']);
   var sorted=list.slice().sort(function(a,b){if(a.done!==b.done)return a.done?1:-1;return a.createdAt<b.createdAt?1:-1;});
   var rows=[header];
   sorted.forEach(function(it){
-    var r=[fmtDT(it.createdAt),it.done?'済':'未'];
+    var r=[fmtDT(it.createdAt),it.done?'済':'未',it.title||'',(it.f&&it.f.summary)||''];
     keys.forEach(function(k){
       var v=(it.f&&it.f[k])||'';
       if(FIELDS[k].t==='money'&&v!==''){var n=Number(v);r.push(isFinite(n)?n:v);}else r.push(v);
@@ -712,7 +778,9 @@ addAlias(['依頼価格','依頼金額'],'amount');
 addAlias(['機械名','対象','機械名・対象'],'name');
 addAlias(['概要'],'summary');
 addAlias(['詳細'],'detail');
-addAlias(['期限','対応予定日','予定日'],'due');
+addAlias(['期限','対応予定日','作業予定日'],'due');
+addAlias(['予定日'],'plan');
+addAlias(['表題','タイトル','件名','題名'],'@title');
 addAlias(['備考','備考欄'],'note');
 addAlias(['稟議作成日','稟議日'],'ringi_date');
 addAlias(['稟議結果','結果'],'ringi_result');
@@ -721,7 +789,7 @@ addAlias(['稟議内容'],'ringi_content');
 var TAGNAME={};
 (function(){
   [['商談','shodan'],['価格','kingaku'],['金額','kingaku'],['見積','kingaku'],['見積り','kingaku'],['トラブル','trouble'],['障害','trouble'],
-   ['機械','kikai'],['保守','hosyu'],['メンテナンス','hosyu'],['稟議','ringi'],['稟議案件','ringi'],['工事','koji']].forEach(function(p){TAGNAME[normH(p[0])]=p[1];});
+   ['機械','kikai'],['保守','hosyu'],['メンテナンス','hosyu'],['稟議','ringi'],['稟議案件','ringi'],['工事','koji'],['作業','sagyo']].forEach(function(p){TAGNAME[normH(p[0])]=p[1];});
 })();
 function truthyCell(c){
   var s=normW(c).trim().toLowerCase();
@@ -780,7 +848,7 @@ function decodeBuf(buf){
   try{return new TextDecoder('shift_jis').decode(buf);}catch(e){}
   return new TextDecoder('utf-8').decode(buf);
 }
-function newRec(){return {created:null,tags:[],body:'',done:null,attach:'',f:{},extra:[]};}
+function newRec(){return {title:'',created:null,tags:[],body:'',done:null,attach:'',f:{},extra:[]};}
 function parseTableRecs(text,out){
   text=String(text||'').replace(/^﻿/,'');
   if(!text.trim()){out.error='貼り付けが空です';return [];}
@@ -807,6 +875,7 @@ function parseTableRecs(text,out){
           else if(normH(tok)!=='メモ')rec.extra.push('種類: '+tok);
         });
       }
+      else if(t==='@title'){rec.title=c;}
       else if(t==='@body'){rec.body=rec.body?rec.body+'\n'+c:c;}
       else if(t==='@done'){rec.done=truthyCell(c);}
       else if(t==='@attach'){rec.attach=c;}
@@ -842,7 +911,7 @@ function sigOf(it,withDate){
 }
 function recToItem(rec,defTag,defDone,idx,out){
   var tags=rec.tags.slice();if(!tags.length&&defTag)tags=[defTag];
-  rec={created:rec.created,tags:rec.tags,body:rec.body,done:rec.done,attach:rec.attach,f:Object.assign({},rec.f),extra:rec.extra};
+  rec={title:rec.title||'',created:rec.created,tags:rec.tags,body:rec.body,done:rec.done,attach:rec.attach,f:Object.assign({},rec.f),extra:rec.extra};
   var rm=String(rec.body||'').match(/^\s*稟議\s*(決済|決裁|承認済?|済|棄却|否決|留保|保留|差戻し?|差し戻し?|申請中|提出中|中)?[\s:：、,，　]*/);
   if(rm){
     var w=rm[1]||'',res='未決';
@@ -852,7 +921,8 @@ function recToItem(rec,defTag,defDone,idx,out){
     if(!rec.f.ringi_date&&rec.created)rec.f.ringi_date=ymd(rec.created);
     rec.body=rec.body.slice(rm[0].length).replace(/^\n+/,'');
   }
-  var allowed=keysFor(tags),f={},left=rec.extra.slice();
+  var allowed=keysFor(tags).concat(['summary']),f={},left=rec.extra.slice();
+  OPTS.forEach(function(g){g.keys.forEach(function(k){if(allowed.indexOf(k)<0)allowed.push(k);});});
   Object.keys(rec.f).forEach(function(k){
     var F=FIELDS[k],raw=rec.f[k],v=raw,lab=labelFor(k,tags).replace(/（.*?）/g,'');
     if(F.t==='money'){v=moneyDigits(raw);if(v===''){left.push(lab+': '+raw);return;}}
@@ -872,7 +942,7 @@ function recToItem(rec,defTag,defDone,idx,out){
   var created,nodate=false;
   if(rec.created){var p2=rec.created;created=new Date(p2.y,p2.mo-1,p2.d,p2.h,p2.mi,0,idx%1000).toISOString();}
   else{created=new Date().toISOString();nodate=true;out.noDate++;}
-  var it={id:uid(),body:body,tags:tags,f:f,attach:rec.attach||'',done:done,doneAt:done?created:null,createdAt:created,updatedAt:created};
+  var it={id:uid(),title:rec.title||'',body:body,tags:tags,f:f,attach:rec.attach||'',done:done,doneAt:done?created:null,createdAt:created,updatedAt:created};
   return {it:it,nodate:nodate,hadLeft:hadLeft};
 }
 function parseObsRecs(text,out){
@@ -912,7 +982,8 @@ function parseObsRecs(text,out){
       var v=e.v;if(v==='')return;
       var t=e.t;
       if(!t){rec.extra.push(e.k+': '+v);return;}
-      if(t==='@body'){rec.body=rec.body?rec.body+'\n'+v:v;}
+      if(t==='@title'){rec.title=v.replace(/\s*\n+\s*/g,' ');}
+      else if(t==='@body'){rec.body=rec.body?rec.body+'\n'+v:v;}
       else if(t==='@created'){var p=parseDateLoose(v);if(p&&!rec.created)rec.created=p;else if(!p)rec.extra.push(e.k+': '+v);}
       else if(t==='@tags'){normW(v).split(/[、,，\/／・;；|\s]+/).forEach(function(tok){var k2=TAGNAME[normH(tok)];if(k2&&rec.tags.indexOf(k2)<0)rec.tags.push(k2);});}
       else if(t==='@done'){rec.done=truthyCell(v);}
@@ -947,7 +1018,7 @@ function mdToRec(name,text,mtime){
   var title=name.replace(/\.md$/i,'');
   var h1=body.match(/^#\s+(.+)\n?/);
   if(h1){title=h1[1].trim();body=body.slice(h1[0].length).replace(/^\n+/,'');}
-  rec.body=(title?title+(body?'\n':''):'')+body;
+  rec.title=title;rec.body=body;
   Object.keys(pf.fm).forEach(function(k){
     var v=pf.fm[k];if(v==='')return;
     var t=HEADER_ALIAS[normH(k)],nk=normH(k).toLowerCase();
@@ -955,10 +1026,12 @@ function mdToRec(name,text,mtime){
       if(['created','date','createdat'].indexOf(nk)>=0)t='@created';
       else if(['tags','tag'].indexOf(nk)>=0)t='@tags';
       else if(['done','completed'].indexOf(nk)>=0)t='@done';
+      else if(nk==='title')t='@title';
     }
     if(t==='@created'){var p=parseDateLoose(v);if(p)rec.created=p;}
     else if(t==='@tags'){normW(v).split(/[、,，\/／・;；|\s#]+/).forEach(function(tok){var key=TAGNAME[normH(tok)];if(key&&rec.tags.indexOf(key)<0)rec.tags.push(key);});}
     else if(t==='@done'){rec.done=truthyCell(v);}
+    else if(t==='@title')rec.title=v;
     else if(t==='@body')rec.body+='\n'+v;
     else if(t==='@attach')rec.attach=v;
     else if(t)rec.f[t]=v;
@@ -1024,7 +1097,7 @@ function commitImport(){
 }
 
 /* ================= 振り分け ================= */
-var SORT_RULES=[['ringi',/稟議/],['trouble',/故障|不具合|トラブル|修理|異常|不良/],['koji',/工事|施工|改修|設置|取付|取り付け|増設/],['hosyu',/保守|点検|メンテ|清掃|定期/],['kingaku',/見積|価格|金額|税込|税抜|円/],['kikai',/新台|入替|機械|台数|導入/],['shodan',/商談|打合せ|打ち合わせ|訪問|面談/]];
+var SORT_RULES=[['ringi',/稟議/],['trouble',/故障|不具合|トラブル|修理|異常|不良/],['koji',/工事|施工|改修|設置|取付|取り付け|増設/],['sagyo',/作業/],['hosyu',/保守|点検|メンテ|清掃|定期/],['kingaku',/見積|価格|金額|税込|税抜|円/],['kikai',/新台|入替|機械|台数|導入/],['shodan',/商談|打合せ|打ち合わせ|訪問|面談/]];
 var sortState=null;
 function suggestCat(it){
   var txt=normW((it.body||'')+' '+Object.keys(it.f||{}).map(function(k){return it.f[k];}).join(' '));
@@ -1121,7 +1194,7 @@ function renderOne(){
   }
   var it=byId(o.ids[o.i]),sg=suggestCat(it),h='<h2>🗂 1件ずつ振り分け <span style="font-size:13px;color:var(--sub)">'+(o.i+1)+' / '+o.ids.length+'</span></h2>';
   h+='<div class="res" style="margin-top:0"><div style="font-size:11px;color:var(--sub)">'+esc(fmtDT(it.createdAt))+(it.tags.length?' ／ 現在 '+esc(it.tags.map(function(t){return TAGS[t].icon+TAGS[t].label;}).join('・')):'')+'</div>'+
-    '<div style="white-space:pre-wrap;margin-top:6px;max-height:34vh;overflow-y:auto">'+esc((it.body||titleOf(it)).slice(0,600))+'</div>'+
+    '<div style="white-space:pre-wrap;margin-top:6px;max-height:34vh;overflow-y:auto">'+esc(((it.title?it.title+'\n':'')+(it.body||(it.title?'':titleOf(it)))).slice(0,600))+'</div>'+
     '</div>';
   h+='<div class="tagrow-l" style="margin-top:10px">この種類に追加'+(sg?'（候補：'+TAGS[sg].icon+esc(TAGS[sg].label)+'）':'')+'</div><div class="tagrow">';
   TAGORDER.forEach(function(t){h+='<button type="button" class="chip'+(t===sg?' on':'')+'" style="padding:12px 14px" data-act="soneSet" data-t="'+t+'">'+TAGS[t].icon+' '+esc(TAGS[t].label)+'</button>';});
@@ -1152,17 +1225,18 @@ function soneAction(a,el){
 function mdDateStr(iso){var d=new Date(iso);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'_'+pad(d.getHours())+':'+pad(d.getMinutes());}
 function mdFileName(c){return c==='memo'?'メモ':(c==='kingaku'?'価格情報':TAGS[c].label+'メモ');}
 function buildObsMd(c,list){
-  var keys=c==='memo'?[]:keysFor([c]);
+  var base=c==='memo'?[]:keysFor([c]),keys=base.filter(function(k){return k!=='note';}).concat(extraKeysWithData(base,list));
+  if(base.indexOf('note')>=0)keys.push('note');
   var sorted=list.slice().sort(function(a,b){return a.createdAt<b.createdAt?1:(a.createdAt>b.createdAt?-1:0);});
   var out='# '+mdFileName(c)+'\n\n---\n\n';
   sorted.forEach(function(it){
-    var pairs=keys.map(function(k){
+    var pairs=[['表題',it.title||''],['概要',(it.f&&it.f.summary)||''],['内容',String(it.body||'').replace(/\s+$/,'')]];
+    keys.forEach(function(k){
       var v=(it.f&&it.f[k])||'',F=FIELDS[k];
       if(F.t==='date')v=String(v).replace(/-/g,'/');
       if(F.t==='money')v=moneyDigits(v);
-      return [labelFor(k,[c]).replace(/（.*?）/g,''),String(v).replace(/\s+$/,'')];
+      pairs.push([labelFor(k,[c]).replace(/（.*?）/g,''),String(v).replace(/\s+$/,'')]);
     });
-    pairs.splice(Math.min(1,pairs.length),0,['内容',String(it.body||'').replace(/\s+$/,'')]);
     if(it.attach)pairs.push(['添付',it.attach]);
     out+='- ['+(it.done?'x':' ')+'] {'+(it.done?'完了済み':'未対応')+'}\n';
     out+='## '+mdDateStr(it.createdAt)+'\n\n';
@@ -1210,8 +1284,8 @@ function doMd(){
 function formCfg(){
   if(!formState)return;
   readExtras();
-  if(!formState.tags.length){toast('先に上の「種類」を選んでください');return;}
-  cfgReturn={id:formState.id,isNew:formState.isNew,tags:formState.tags.slice(),f:Object.assign({},formState.f),body:$('f_body').value,attach:$('f_attach').value,done:$('f_done').checked,created:$('f_created').value};
+  if(!formState.tags.length){toast('先に上の「分類」を選んでください');return;}
+  cfgReturn={id:formState.id,isNew:formState.isNew,tags:formState.tags.slice(),f:Object.assign({},formState.f),opts:formState.opts.slice(),title:$('f_title').value,body:$('f_body').value,attach:$('f_attach').value,done:$('f_done').checked,created:$('f_created').value};
   if(formState.tags.length===1)openCfgTag(formState.tags[0]);else openCfgList();
 }
 function restoreForm(){var d=cfgReturn;cfgReturn=null;if(d)openForm(d.id,d);else closeSheet();}
@@ -1275,7 +1349,7 @@ function renderCfgTag(){
       '<span class="n" style="width:100%;margin:0;font-size:11px">'+esc(typeName(F.t))+(F.custom?' ／ 追加した項目':'')+'</span></div>';
   });
   if(!cfgState.keys.length)h+='<div class="note">項目がありません。下から追加してください。</div>';
-  var pool=Object.keys(FIELDS).filter(function(k){return cfgState.keys.indexOf(k)<0;});
+  var pool=Object.keys(FIELDS).filter(function(k){return k!=='summary'&&cfgState.keys.indexOf(k)<0;});
   h+='<div class="tagrow-l" style="margin-top:12px">追加できる項目（タップで追加）</div><div class="tagrow">';
   if(!pool.length)h+='<span class="note">なし</span>';
   pool.forEach(function(k){h+='<button type="button" class="chip" data-act="cfgAdd" data-k="'+k+'">＋ '+esc(FIELDS[k].l)+'</button>';});
@@ -1386,6 +1460,8 @@ $('menuBtn').addEventListener('click',menu);
 $('ov').addEventListener('click',function(e){if(e.target===$('ov'))closeSheet();});
 $('list').addEventListener('click',function(e){
   if(e.target.closest('[data-more]')){renderLimit+=100;render();return;}
+  var at=e.target.closest('[data-attach]');
+  if(at){openAttach(at.getAttribute('data-attach'));return;}
   var c=e.target.closest('[data-chk]');
   if(c){toggleDone(c.getAttribute('data-chk'),c.checked);return;}
   var o=e.target.closest('[data-open]');
@@ -1398,6 +1474,7 @@ $('sheet').addEventListener('input',function(e){
 });
 $('sheet').addEventListener('change',function(e){
   var t=e.target;if(!t)return;
+  if(t.hasAttribute('data-opt')&&formState){toggleOpt(t.getAttribute('data-opt'),t.checked);return;}
   if(t.hasAttribute('data-sel')&&sortState){sortState.sel[t.getAttribute('data-sel')]=t.checked;renderSortList();return;}
   if(t.id==='sort_scope'&&sortState){renderSortList();return;}
   if(t.hasAttribute('data-xcat')||t.id==='x_pending'||t.id==='x_from'||t.id==='x_to')refreshExportCounts();
@@ -1416,6 +1493,7 @@ $('sheet').addEventListener('click',function(e){
   if(a&&a.indexOf('sone')===0){soneAction(a,t);return;}
   if(a==='save')saveForm();
   else if(a==='attachDate'){var ai=$('f_attach'),nw=new Date();if(ai)ai.value=todayStr()+'_'+pad(nw.getHours())+pad(nw.getMinutes())+pad(nw.getSeconds())+'.pdf';}
+  else if(a==='attachOpen'){var ao2=$('f_attach');openAttach(ao2?ao2.value:'');}
   else if(a==='attachPaste'){
     var ao=$('f_attach');
     if(navigator.clipboard&&navigator.clipboard.readText){navigator.clipboard.readText().then(function(x){if(ao&&x)ao.value=x.trim();},function(){toast('入力欄を長押しして貼り付けてください');});}
