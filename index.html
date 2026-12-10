@@ -51,7 +51,7 @@ main{padding:10px 12px}
 .field{margin-bottom:12px}
 .field label{display:block;font-size:13px;color:var(--sub);margin-bottom:4px}
 .field input,.field textarea,.field select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:16px;font-family:inherit}
-.field textarea{min-height:88px;resize:vertical}
+.field textarea{min-height:110px;resize:vertical;line-height:1.5}
 .microw{display:flex;gap:8px;align-items:flex-start}
 .mic{flex:none;width:46px;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:20px}
 .mic.rec{background:var(--bad);color:#fff}
@@ -108,7 +108,7 @@ main{padding:10px 12px}
 <script>
 (function(){
 'use strict';
-var VERSION='v0.21', VDATE='2026-12-10';
+var VERSION='v0.22', VDATE='2026-12-10';
 var KEY='memo_integrated_v2', META='memo_integrated_meta';
 var MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -126,7 +126,7 @@ var FIELDS={
   status:{l:'対応状況',t:'select',opts:['未対応','保留','見積依頼','作業依頼','完了']},
   amount:{l:'金額（円）',t:'money'},
   name:{l:'機械名',t:'text'},
-  summary:{l:'概要',t:'text'},
+  summary:{l:'概要',t:'textarea'},
   kind:{l:'種別（電気工事・島設備・建築など）',t:'text'},
   due:{l:'期限',t:'datetime'},
   plan:{l:'予定日',t:'datetime'},
@@ -136,6 +136,9 @@ var FIELDS={
   ringi_decided:{l:'稟議決裁日',t:'date'}
 };
 var DEFV=2;
+var SELK=['status','ringi_result'];
+var DEF_SOPT={status:{list:['未対応','保留','見積依頼','作業依頼','完了'],done:['完了']},ringi_result:{list:['未決','決裁','留保','棄却','差戻'],done:['決裁','棄却']}};
+var DONEV={status:['完了'],ringi_result:['決裁','棄却']};
 var TAGS={
   shodan:{label:'商談',icon:'🤝',keys:['vendor','project']},
   kikai:{label:'機械',icon:'⚙️',keys:['due']},
@@ -211,7 +214,7 @@ function labelFor(k,tags){
   return FIELDS[k].l;
 }
 function hasTag(it,t){return (it.tags||[]).indexOf(t)>=0;}
-function resultDone(f){f=f||{};return f.status==='完了'||f.ringi_result==='決裁'||f.ringi_result==='棄却';}
+function resultDone(f){f=f||{};return (f.status&&DONEV.status.indexOf(f.status)>=0)||(f.ringi_result&&DONEV.ringi_result.indexOf(f.ringi_result)>=0);}
 
 /* ================= 保存・読み込み ================= */
 function validISO(s){return typeof s==='string'&&!isNaN(Date.parse(s));}
@@ -402,7 +405,7 @@ function render(){
     var b='',tg=it.tags||[],ds=dueState(it),f=it.f||{};
     if(!tg.length)b+='<span class="badge">📝 メモ</span>';
     tg.forEach(function(t){b+='<span class="badge">'+TAGS[t].icon+' '+esc(TAGS[t].label)+'</span>';});
-    if(f.status)b+='<span class="badge '+(f.status==='完了'?'ok':'st')+'">'+esc(f.status)+'</span>';
+    if(f.status)b+='<span class="badge '+(DONEV.status.indexOf(f.status)>=0?'ok':'st')+'">'+esc(f.status)+'</span>';
     if(f.ringi_result){var r=f.ringi_result;b+='<span class="badge '+(r==='決裁'?'ok':r==='棄却'?'bad':'st')+'">稟議: '+esc(r)+'</span>';}
     if(ds==='over')b+='<span class="badge bad">期限切れ</span>';
     if(ds==='soon')b+='<span class="badge st">期限間近</span>';
@@ -443,7 +446,7 @@ function parseLogText(text){
 function renderLog(){
   var el=$('loglist');if(!el||!formState)return;
   var l=(formState.log||[]).slice().reverse();
-  el.innerHTML=l.length?'<div class="res" style="max-height:30vh;overflow-y:auto;margin-top:0">'+l.slice(0,60).map(function(x){return esc(fmtLog(x));}).join('<br>')+(l.length>60?'<br>…（古い分は省略）':'')+'</div>':'<div class="note">まだ経過はありません。保存すると、状況・稟議結果・期限・分類の変更が自動で記録されます。</div>';
+  el.innerHTML=l.length?'<div class="res" style="max-height:30vh;overflow-y:auto;margin-top:0">'+l.slice(0,60).map(function(x){return esc(fmtLog(x)).replace(/\n/g,'<br>');}).join('<br>')+(l.length>60?'<br>…（古い分は省略）':'')+'</div>':'<div class="note">まだ経過はありません。保存すると、状況・稟議結果・期限・分類の変更が自動で記録されます。</div>';
 }
 var SNAPKEY='memo_integrated_snap';
 function takeSnap(label){
@@ -536,7 +539,7 @@ function revAction(a,el){
   var snap=JSON.stringify(it),all=JSON.stringify(items),now=new Date().toISOString();
   if(a==='revDone'){
     it.done=true;it.doneAt=now;it.updatedAt=now;
-    if(it.f&&it.f.status)it.f.status='完了';
+    if(it.f&&it.f.status)it.f.status=DONEV.status[0]||'完了';
     addLog(it,'対応済みにした（見直し）');
   }else if(a==='revPost'){
     var d=new Date(Date.now()+7*86400000),nd=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()),old=(it.f&&it.f.due)||'';
@@ -575,7 +578,8 @@ function fieldHTML(k,v){
   if(F.t==='textarea'){
     inp='<div class="microw"><textarea id="'+id+'">'+esc(v)+'</textarea>'+(F.mic?'<button type="button" class="mic" data-mic="'+id+'" aria-label="音声入力">🎤</button>':'')+'</div>';
   }else if(F.t==='select'){
-    inp='<select id="'+id+'">'+F.opts.map(function(o){return '<option'+(o===v?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>';
+    var ol=F.opts.slice();if(v&&ol.indexOf(v)<0)ol.push(v);
+    inp='<select id="'+id+'">'+ol.map(function(o){return '<option'+(o===v?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>';
   }else if(F.t==='money'){
     inp='<input id="'+id+'" type="text" inputmode="numeric" placeholder="例: 120000" value="'+esc(v)+'">';
   }else if(F.t==='datetime'){
@@ -666,7 +670,7 @@ function openForm(id,dr){
   h+='<div id="sec_photo"><div class="field"><label>📎 添付（写真は自動で縮小して端末に保存します） <button type="button" class="chip" style="padding:2px 9px;font-size:12px" data-act="hideField" data-k="@photo">外す</button></label><div class="sugg"><button type="button" class="chip" data-act="photoCam">📷 カメラで撮る</button><button type="button" class="chip" data-act="photoLib">🖼 写真を選ぶ</button><button type="button" class="chip" data-act="photoFile">📁 ファイルから選ぶ</button></div>'+
     '<input id="f_photo_cam" type="file" accept="image/*" capture="environment" style="display:none"><input id="f_photo" type="file" accept="image/*" multiple style="display:none"><input id="f_photo_file" type="file" accept="image/*" multiple style="display:none">'+
     '<input id="f_attach" type="hidden" value="'+esc(dr?dr.attach:(it&&it.attach||''))+'"><div id="oldattach"></div><div id="photolist"></div></div></div>';
-  h+='<div id="sec_log"><div class="secl">経過（履歴） <button type="button" class="chip" style="padding:2px 9px;font-size:12px" data-act="hideField" data-k="@log">外す</button></div><div class="field"><div class="microw"><input id="f_logtxt" type="text" placeholder="経過メモを追加（例：業者に連絡、返事待ち）"><button type="button" class="mic" data-act="logAdd" aria-label="追加">＋</button></div></div><div id="loglist"></div></div>';
+  h+='<div id="sec_log"><div class="secl">経過（履歴） <button type="button" class="chip" style="padding:2px 9px;font-size:12px" data-act="hideField" data-k="@log">外す</button></div><div class="field"><div class="microw"><textarea id="f_logtxt" rows="3" style="min-height:84px" placeholder="経過メモを追加（改行できます。例：業者に連絡、返事待ち）"></textarea><button type="button" class="mic" data-act="logAdd" aria-label="追加">＋</button></div></div><div id="loglist"></div></div>';
   h+='<details id="optwrap" class="optd"><summary>＋ 入力項目を追加する（タップすると入力欄が出ます）</summary><div id="optrow" style="margin-top:8px"></div></details>';
 
   h+='<div class="btns" style="margin:0 0 12px"><button type="button" class="btn" data-act="formCfg">⚙️ 項目の設定（新しい項目を作る・名前を変える）</button></div>';
@@ -1562,6 +1566,11 @@ function applyCfg(c){
     if(TAGORDER.indexOf(ct.id)<0)TAGORDER.push(ct.id);
     if(typeof TAGNAME!=='undefined')addTagName(ct.l,ct.id);
   });
+  SELK.forEach(function(k){
+    var so=c.sopts&&c.sopts[k],dft=DEF_SOPT[k];
+    if(so&&Array.isArray(so.list)&&so.list.length){FIELDS[k].opts=so.list.slice();DONEV[k]=(so.done||[]).filter(function(x){return so.list.indexOf(x)>=0;});}
+    else{FIELDS[k].opts=dft.list.slice();DONEV[k]=dft.done.slice();}
+  });
   Object.keys(cf).forEach(function(id){
     var d=cf[id];if(!d||!d.l)return;
     var t=['text','textarea','money','date'].indexOf(d.t)>=0?d.t:'text';
@@ -1622,6 +1631,7 @@ function openCfgList(){
   TAGORDER.forEach(function(t){
     h+='<div class="btns"><button class="btn" data-act="cfgTag" data-t="'+t+'">'+TAGS[t].icon+' '+esc(TAGS[t].label)+'<span style="color:var(--sub);font-size:12px"> （'+TAGS[t].keys.length+'項目）</span></button></div>';
   });
+  h+='<div class="btns"><button class="btn" data-act="soptOpen">🔽 選択肢の設定（対応状況・稟議結果）</button></div>';
   h+='<div class="btns"><button class="btn del" data-act="cfgResetAll">すべて初期設定に戻す</button></div>';
   h+='<div class="btns"><button class="btn" data-close>閉じる</button></div>';
   openSheet(h);
@@ -1654,6 +1664,64 @@ function renderCfgTag(){
 function openCfgTag(t){
   cfgState={tag:t,keys:TAGS[t].keys.slice(),labels:Object.assign({},TAGS[t].labels||{})};
   renderCfgTag();
+}
+var soptState=null;
+function soptRead(){
+  if(!soptState)return;
+  SELK.forEach(function(k){soptState[k].forEach(function(r,i){var n=$('so_'+k+'_'+i),d=$('sd_'+k+'_'+i);if(n)r.n=n.value.trim();if(d)r.d=d.checked;});});
+}
+function soptOpen(){
+  soptState={};
+  SELK.forEach(function(k){soptState[k]=FIELDS[k].opts.map(function(o){return {o:o,n:o,d:DONEV[k].indexOf(o)>=0};});});
+  renderSopt();
+}
+function renderSopt(){
+  var h=(cfgReturn?'<div class="btns"><button class="btn pri" data-act="cfgReturn">← 入力画面に戻る</button></div>':'')+'<h2>🔽 選択肢の設定</h2><div class="note">名前を書き換えると、すでに保存したメモの値も新しい名前に置き換わります。いちばん上が、新規メモの最初の値です。「完了扱い」にチェックした選択肢にすると、メモは自動で対応済みになります。</div>';
+  SELK.forEach(function(k){
+    h+='<div class="secl">'+esc(FIELDS[k].l)+'</div>';
+    soptState[k].forEach(function(r,i){
+      h+='<div class="xrow" style="flex-wrap:wrap"><input type="text" id="so_'+k+'_'+i+'" value="'+esc(r.n)+'" style="flex:1;min-width:120px;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:16px">'+
+        '<label style="font-size:12px;white-space:nowrap"><input type="checkbox" id="sd_'+k+'_'+i+'"'+(r.d?' checked':'')+'> 完了扱い</label>'+
+        '<button type="button" class="chip" data-act="soUp" data-k="'+k+'" data-i="'+i+'"'+(i===0?' disabled':'')+'>▲</button>'+
+        '<button type="button" class="chip" data-act="soDown" data-k="'+k+'" data-i="'+i+'"'+(i===soptState[k].length-1?' disabled':'')+'>▼</button>'+
+        '<button type="button" class="chip" data-act="soDel" data-k="'+k+'" data-i="'+i+'">✕</button></div>';
+    });
+    h+='<div class="microw" style="margin-top:6px"><input id="soadd_'+k+'" type="text" placeholder="新しい選択肢（例：業者待ち）" style="flex:1;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:16px"><button type="button" class="mic" data-act="soAdd" data-k="'+k+'" style="width:auto;padding:0 14px">追加</button></div>';
+  });
+  h+='<div class="note">「保留」「留保」「未決」「差戻」は、要確認の一覧で使う名前です。名前を変えると、その一覧には出なくなります。</div>';
+  h+='<div class="btns"><button class="btn pri" data-act="soSave">保存</button><button class="btn" data-act="soBack">戻る</button></div><div class="btns"><button class="btn del" data-act="soReset">選択肢を初期設定に戻す</button></div>';
+  openSheet(h);
+}
+function soptAction(a,el){
+  var k=el.getAttribute('data-k'),i=+el.getAttribute('data-i');
+  if(a==='soptOpen'){soptOpen();return;}
+  if(a==='soBack'){soptState=null;if(cfgReturn)restoreForm();else openCfgList();return;}
+  if(!soptState)return;
+  soptRead();
+  if(a==='soUp'&&i>0){var L=soptState[k],x=L[i];L[i]=L[i-1];L[i-1]=x;}
+  else if(a==='soDown'&&i<soptState[k].length-1){var L2=soptState[k],y=L2[i];L2[i]=L2[i+1];L2[i+1]=y;}
+  else if(a==='soDel'){if(soptState[k].length<=1){toast('最低1つは必要です');return;}soptState[k].splice(i,1);}
+  else if(a==='soAdd'){var nv=($('soadd_'+k).value||'').trim();if(!nv){toast('名前を入力してください');return;}soptState[k].push({o:'',n:nv,d:false});}
+  else if(a==='soReset'){SELK.forEach(function(kk){soptState[kk]=DEF_SOPT[kk].list.map(function(o){var cur=FIELDS[kk].opts.indexOf(o)>=0;return {o:cur?o:'',n:o,d:DEF_SOPT[kk].done.indexOf(o)>=0};});});}
+  else if(a==='soSave'){
+    for(var q=0;q<SELK.length;q++){var kk=SELK[q],seen={};
+      for(var j=0;j<soptState[kk].length;j++){var nm=soptState[kk][j].n;if(!nm){toast('空の選択肢があります');return;}if(seen[nm]){toast('同じ名前の選択肢があります：'+nm);return;}seen[nm]=1;}}
+    takeSnap('選択肢の変更');
+    var c=getCfg();c.sopts=c.sopts||{};var ren=0;
+    SELK.forEach(function(kk){
+      var map={};
+      soptState[kk].forEach(function(r){if(r.o&&r.o!==r.n)map[r.o]=r.n;});
+      var cnt=0;
+      items.forEach(function(it){var v=it.f&&it.f[kk];if(v&&map[v]&&!soptState[kk].some(function(r){return r.n===v&&r.o===v;})){it.f[kk]=map[v];cnt++;}});
+      ren+=cnt;
+      c.sopts[kk]={list:soptState[kk].map(function(r){return r.n;}),done:soptState[kk].filter(function(r){return r.d;}).map(function(r){return r.n;})};
+    });
+    if(!setCfg(c))return;
+    applyCfg(c);save();render();soptState=null;
+    toast('選択肢を保存しました'+(ren?'（'+ren+'件のメモの値も更新）':''));
+    if(cfgReturn){restoreForm();return;}openCfgList();return;
+  }
+  renderSopt();
 }
 function cfgAction(a,el){
   if(a==='cfgOpen'){cfgReturn=null;openCfgList();return;}
@@ -1801,6 +1869,7 @@ $('sheet').addEventListener('click',function(e){
   if(t.hasAttribute('data-mic')){startRec(t);return;}
   var a=t.getAttribute('data-act');
   if(a&&a.indexOf('cfg')===0){cfgAction(a,t);return;}
+  if(a==='soptOpen'||(a&&/^so[A-Z]/.test(a))){soptAction(a,t);return;}
   if(a&&a.indexOf('sone')===0){soneAction(a,t);return;}
   if(a&&a.indexOf('rev')===0&&a!=='revOpenMenu'){revAction(a,t);return;}
   if(a==='save')saveForm();
