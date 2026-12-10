@@ -108,7 +108,7 @@ main{padding:10px 12px}
 <script>
 (function(){
 'use strict';
-var VERSION='v0.20', VDATE='2026-12-10';
+var VERSION='v0.21', VDATE='2026-12-10';
 var KEY='memo_integrated_v2', META='memo_integrated_meta';
 var MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -138,16 +138,16 @@ var FIELDS={
 var DEFV=2;
 var TAGS={
   shodan:{label:'商談',icon:'🤝',keys:['vendor','project']},
-  kikai:{label:'機械',icon:'⚙️',keys:['maker','due'],labels:{maker:'メーカー'}},
-  trouble:{label:'トラブル',icon:'🛠',keys:['store','date','status','vendor','action'],
+  kikai:{label:'機械',icon:'⚙️',keys:['due']},
+  trouble:{label:'トラブル',icon:'🛠',keys:['date','status','vendor','action'],
          labels:{date:'発生日時',vendor:'業者',action:'対応方法・日程など'}},
-  hosyu:{label:'保守',icon:'🔧',keys:['store','due','kind','vendor','status','action','quote','note'],
+  hosyu:{label:'保守',icon:'🔧',keys:['due','kind','vendor','status','action','quote','note'],
          labels:{due:'対応予定日時',quote:'金額（円）'}},
   kingaku:{label:'価格',icon:'💴',keys:['vendor','quote'],labels:{quote:'金額（円）'}},
-  sagyo:{label:'作業',icon:'🧰',keys:['store','due','note'],labels:{due:'作業予定日'}},
-  koji:{label:'工事',icon:'🏗',keys:['store','due','vendor','quote','note'],
+  sagyo:{label:'作業',icon:'🧰',keys:['due','note'],labels:{due:'作業予定日'}},
+  koji:{label:'工事',icon:'🏗',keys:['due','vendor','quote','note'],
          labels:{due:'工事予定日時',vendor:'工事業者',quote:'工事金額（円）'}},
-  ringi:{label:'稟議案件',icon:'📑',keys:['store','ringi_date','vendor','quote','ringi_result','ringi_decided','note'],
+  ringi:{label:'稟議案件',icon:'📑',keys:['ringi_date','vendor','quote','ringi_result','ringi_decided','note'],
          labels:{vendor:'見積業者',quote:'見積金額（円）'}}
 };
 var TAGORDER=['shodan','kikai','trouble','hosyu','kingaku','sagyo','koji','ringi'];
@@ -262,7 +262,7 @@ function normalizeItem(n){
   var tags=(Array.isArray(n.tags)?n.tags:[]).filter(function(t,i,a){return TAGS[t]&&a.indexOf(t)===i;});
   var f={},mig=[];
   if(n.f&&typeof n.f==='object'){
-    Object.keys(n.f).forEach(function(k){if(FIELDS[k]&&n.f[k]!=null)f[k]=String(n.f[k]);});
+    Object.keys(n.f).forEach(function(k){if((FIELDS[k]||k==='target')&&n.f[k]!=null)f[k]=String(n.f[k]);});
     ['ringi_content','detail'].forEach(function(k){if(typeof n.f[k]==='string'&&n.f[k].trim())mig.push(n.f[k].trim());});
   }
   var id=(typeof n.id==='string'&&n.id)?n.id:uid();usedIds[id]=1;
@@ -277,6 +277,7 @@ function normalizeItem(n){
   if(it.done&&!it.doneAt)it.doneAt=it.updatedAt;
   mig.forEach(function(x){if(it.body.indexOf(x)<0)it.body+=(it.body?'\n':'')+x;});
   migrate(it);
+  if(!it.f.target){var mv=it.f.store||(it.tags.indexOf('kikai')>=0?it.f.maker:'');if(mv){it.f.target=mv;if(it.f.store)it.f.store='';else it.f.maker='';}}
   return it;
 }
 function load(){
@@ -311,9 +312,9 @@ function dueState(it){
   return ((new Date(d)-new Date(t))/86400000)<=7?'soon':'';
 }
 function titleOf(it){
-  var f=it.f||{};
-  if(it.title)return it.title;
-  return firstLine(it.body)||f.project||f.name||firstLine(f.summary)||f.vendor||f.store||f.maker||'(無題)';
+  var f=it.f||{},b=it.title||firstLine(it.body)||f.project||f.name||firstLine(f.summary)||f.vendor||f.store||f.maker||'';
+  if(f.target)return f.target+(b&&b!==f.target?'　'+b:'');
+  return b||'(無題)';
 }
 function metaOf(it){
   var f=it.f||{},a=[],t=titleOf(it);
@@ -553,7 +554,7 @@ function suggestions(key){
   var tags=formState?formState.tags:[],seen={},out=[];
   items.slice().sort(function(a,b){return a.updatedAt<b.updatedAt?1:-1;}).forEach(function(it){
     var v=it.f&&it.f[key];if(!v)return;
-    if(key!=='store'&&key!=='kind'&&tags.length){
+    if(key!=='store'&&key!=='kind'&&key!=='target'&&tags.length){
       var hit=(it.tags||[]).some(function(t){return tags.indexOf(t)>=0;});
       if(!hit)return;
     }
@@ -567,7 +568,7 @@ function refreshSugg(key){
   var cur=normSearch(inp.value.trim());
   var list=suggestions(key).filter(function(v){var l=normSearch(v);return l!==cur&&(!cur||l.indexOf(cur)>=0);}).slice(0,8);
   if(!list.length){box.innerHTML='';return;}
-  box.innerHTML='<span class="sugg-l">'+(key==='store'?'過去に使用：':(key==='kind'?'候補：':'この分類で過去に使用：'))+'</span>'+list.map(function(v){return '<button type="button" class="chip" data-sugg="'+key+'" data-v="'+esc(v)+'">'+esc(v)+'</button>';}).join('');
+  box.innerHTML='<span class="sugg-l">'+((key==='store'||key==='target')?'過去に使った対象：':(key==='kind'?'候補：':'この分類で過去に使用：'))+'</span>'+list.map(function(v){return '<button type="button" class="chip" data-sugg="'+key+'" data-v="'+esc(v)+'">'+esc(v)+'</button>';}).join('');
 }
 function fieldHTML(k,v){
   var F=FIELDS[k],id='x_'+k,inp='',label=labelFor(k,formState.tags);
@@ -658,6 +659,7 @@ function openForm(id,dr){
   h+='<div class="donerow"><input type="checkbox" id="f_done"'+((dr?dr.done:(it&&it.done))?' checked':'')+'><label for="f_done">対応済み ✅</label></div>';
   h+='<div class="secl" style="margin-top:0">分類（リストから選択。新しい分類は一番下の「追加」から）</div><div id="tagrow"></div>';
   h+='<div class="field"><label for="f_title">表題（一覧の1番上に表示されます）</label><input id="f_title" type="text" value="'+esc(dr?dr.title:(it&&it.title||''))+'"></div>';
+  h+='<div class="field"><label for="x_target">対象（店舗名・メーカー名など／入力すると候補に自動で記録されます）</label><input id="x_target" type="text" value="'+esc(dr?dr.target:(it&&it.f&&it.f.target||''))+'"><div class="sugg" id="s_target"></div></div>';
   h+='<div class="field"><label for="f_body">メモ・詳細（長文OK・音声入力OK）</label><div class="microw"><textarea id="f_body" style="min-height:140px">'+esc(dr?dr.body:(it?it.body:''))+'</textarea><button type="button" class="mic" data-mic="f_body" aria-label="音声入力">🎤</button></div></div>';
   h+='<div id="sec_summary">'+fieldHTML('summary',f0.summary||'')+'</div>';
   h+='<div class="extras" id="extras"></div><div id="extrasl" style="display:none"></div>';
@@ -673,7 +675,7 @@ function openForm(id,dr){
   h+='<div class="btns"><button class="btn pri" data-act="save">保存</button><button class="btn" data-close>閉じる</button></div>';
   if(it)h+='<div class="btns"><button class="btn" data-md="'+it.id+'">Markdownでコピー</button><button class="btn del" data-del="'+it.id+'">削除</button></div>';
   openSheet(h);
-  renderTagRow();renderOptRow();renderExtras();renderLog();renderPhotos();
+  renderTagRow();renderOptRow();renderExtras();renderLog();renderPhotos();refreshSugg('target');
 }
 function toggleTag(t){
   readExtras();
@@ -717,7 +719,8 @@ function saveForm(){
     f[k]=v;
   });
   OPTS.forEach(function(g){g.keys.forEach(function(k){if(keys.indexOf(k)<0&&formState.f[k]==='')f[k]='';});});
-  var hasAny=title!==''||body!==''||attach!==''||(formState.photos||[]).length>0||keys.some(function(k){
+  f.target=($('x_target').value||'').trim();
+  var hasAny=title!==''||f.target!==''||body!==''||attach!==''||(formState.photos||[]).length>0||keys.some(function(k){
     var F=FIELDS[k],v=f[k];
     if(v==='')return false;
     if(F.t==='select'&&v===F.opts[0])return false;
@@ -770,6 +773,7 @@ function toMd(it){
   if(it.attach)md+='\n- 添付: '+it.attach;
   if(it.photos&&it.photos.length)md+='\n- 写真: '+it.photos.length+'枚（アプリ内に保存）';
   var f=it.f||{};
+  if(f.target)md+='\n- 対象: '+f.target;
   if(f.summary)md+='\n- 概要: '+String(f.summary).replace(/\n/g,' ');
   keysFor(it.tags||[]).forEach(function(k){
     var v=f[k];if(v===''||v==null)return;
@@ -946,12 +950,12 @@ function extraKeysWithData(base,list){
 function makeSheet(cat,list){
   var base=cat==='memo'?[]:keysFor([cat]),keys=base.filter(function(k){return k!=='note';}).concat(extraKeysWithData(base,list));
   if(base.indexOf('note')>=0)keys.push('note');
-  var header=['記録日時','対応済み','表題','概要'].concat(keys.map(function(k){return labelFor(k,[cat]);}),[cat==='memo'?'メモ':'内容・メモ','経過','添付ファイル名']);
-  var types=['dt','flag','text','text'].concat(keys.map(function(k){return FIELDS[k].t;}),['long','long','text']);
+  var header=['記録日時','対応済み','表題','対象（店舗名・メーカー名など）','概要'].concat(keys.map(function(k){return labelFor(k,[cat]);}),[cat==='memo'?'メモ':'内容・メモ','経過','添付ファイル名']);
+  var types=['dt','flag','text','text','text'].concat(keys.map(function(k){return FIELDS[k].t;}),['long','long','text']);
   var sorted=list.slice().sort(function(a,b){if(a.done!==b.done)return a.done?1:-1;return a.createdAt<b.createdAt?1:-1;});
   var rows=[header];
   sorted.forEach(function(it){
-    var r=[fmtDT(it.createdAt),it.done?'済':'未',it.title||'',(it.f&&it.f.summary)||''];
+    var r=[fmtDT(it.createdAt),it.done?'済':'未',it.title||'',(it.f&&it.f.target)||'',(it.f&&it.f.summary)||''];
     keys.forEach(function(k){
       var v=(it.f&&it.f[k])||'';
       if(FIELDS[k].t==='money'&&v!==''){var n=Number(v);r.push(isFinite(n)?n:v);}else r.push(v);
@@ -1011,7 +1015,7 @@ addAlias(['担当者','担当'],'person');
 addAlias(['見積り価格','見積価格','見積り金額','見積金額','見積り','見積','価格','金額','工事金額'],'quote');
 addAlias(['最終価格','最終金額','完了価格','完了金額'],'final');
 addAlias(['発生日','発生日時'],'date');
-addAlias(['店舗名','店舗'],'store');
+addAlias(['店舗名','店舗','対象（店舗名・メーカー名など）','対象(店舗名・メーカー名など)'],'store');
 addAlias(['対処内容','対応内容','対処','対応方法','対応方法・日程など','作業内容'],'action');
 addAlias(['状況','状態','ステータス','対応状況'],'status');
 addAlias(['依頼価格','依頼金額'],'amount');
@@ -1166,6 +1170,7 @@ function recToItem(rec,defTag,defDone,idx,out){
     rec.body=rec.body.slice(rm[0].length).replace(/^\n+/,'');
   }
   var allowed=keysFor(tags).concat(['summary']),f={},left=rec.extra.slice();
+  var tgt=rec.f.store||'';delete rec.f.store;if(!tgt&&tags.indexOf('kikai')>=0&&rec.f.maker){tgt=rec.f.maker;delete rec.f.maker;}
   OPTS.forEach(function(g){g.keys.forEach(function(k){if(allowed.indexOf(k)<0)allowed.push(k);});});
   Object.keys(rec.f).forEach(function(k){
     var F=FIELDS[k],raw=rec.f[k],v=raw,lab=labelFor(k,tags).replace(/（.*?）/g,'');
@@ -1178,6 +1183,7 @@ function recToItem(rec,defTag,defDone,idx,out){
     if(allowed.indexOf(k)<0){left.push(lab+': '+v);return;}
     f[k]=v;
   });
+  if(tgt)f.target=String(tgt).trim();
   allowed.forEach(function(k){var F=FIELDS[k];if(F.t==='select'&&!f[k])f[k]=F.opts[0];});
   var body=rec.body;if(left.length){body=(body?body+'\n':'')+left.join('\n');out.leftover++;}
   var hadLeft=left.length>0;
@@ -1478,7 +1484,7 @@ function buildObsMd(c,list){
   var sorted=list.slice().sort(function(a,b){return a.createdAt<b.createdAt?1:(a.createdAt>b.createdAt?-1:0);});
   var out='# '+mdFileName(c)+'\n\n---\n\n';
   sorted.forEach(function(it){
-    var pairs=[['表題',it.title||''],['概要',(it.f&&it.f.summary)||''],['内容',String(it.body||'').replace(/\s+$/,'')]];
+    var pairs=[['表題',it.title||''],['対象',(it.f&&it.f.target)||''],['概要',(it.f&&it.f.summary)||''],['内容',String(it.body||'').replace(/\s+$/,'')]];
     keys.forEach(function(k){
       var v=(it.f&&it.f[k])||'',F=FIELDS[k];
       if(F.t==='date'||F.t==='datetime')v=String(v).replace(/-/g,'/');
@@ -1534,7 +1540,7 @@ function formCfg(){
   if(!formState)return;
   readExtras();
   if(!formState.tags.length){toast('先に上の「分類」を選んでください');return;}
-  cfgReturn={id:formState.id,isNew:formState.isNew,tags:formState.tags.slice(),f:Object.assign({},formState.f),opts:formState.opts.slice(),log:formState.log.slice(),title:$('f_title').value,body:$('f_body').value,attach:$('f_attach').value,photos:(formState.photos||[]).slice(),done:$('f_done').checked,created:$('f_created').value};
+  cfgReturn={id:formState.id,isNew:formState.isNew,tags:formState.tags.slice(),f:Object.assign({},formState.f),opts:formState.opts.slice(),log:formState.log.slice(),title:$('f_title').value,target:$('x_target').value,body:$('f_body').value,attach:$('f_attach').value,photos:(formState.photos||[]).slice(),done:$('f_done').checked,created:$('f_created').value};
   if(formState.tags.length===1)openCfgTag(formState.tags[0]);else openCfgList();
 }
 function restoreForm(){var d=cfgReturn;cfgReturn=null;if(d)openForm(d.id,d);else closeSheet();}
@@ -1551,7 +1557,7 @@ function applyCfg(c){
   c=c||{};var cf=c.custom||{};
   (Array.isArray(c.ctags)?c.ctags:[]).forEach(function(ct){
     if(!ct||!ct.id||!ct.l||TAGS[ct.id])return;
-    TAGS[ct.id]={label:String(ct.l),icon:'🏷',keys:['store','vendor','quote','note'],labels:{},custom:true};
+    TAGS[ct.id]={label:String(ct.l),icon:'🏷',keys:['vendor','quote','note'],labels:{},custom:true};
     DEF_TAGS[ct.id]=JSON.parse(JSON.stringify(TAGS[ct.id]));
     if(TAGORDER.indexOf(ct.id)<0)TAGORDER.push(ct.id);
     if(typeof TAGNAME!=='undefined')addTagName(ct.l,ct.id);
@@ -1775,7 +1781,7 @@ $('sheet').addEventListener('change',function(e){
 $('sheet').addEventListener('input',function(e){
   var id=(e.target&&e.target.id)||'';
   if(id==='sort_q'&&sortState){renderSortList();return;}
-  if(id.indexOf('x_')===0){var k=id.slice(2);if(SUGG_KEYS.indexOf(k)>=0)refreshSugg(k);}
+  if(id.indexOf('x_')===0){var k=id.slice(2);if(SUGG_KEYS.indexOf(k)>=0||k==='target')refreshSugg(k);}
 });
 $('sheet').addEventListener('change',function(e){
   var t=e.target;if(!t)return;
