@@ -1,7 +1,7 @@
 // オフライン用（共通ひな型）：ネットがあれば最新を取得して保存し、なければ保存済みを使う。
 // 版を上げるときは CACHE の名前の版数も必ず変える（PREFIX は変えない）。
 // 同じ github.io に他アプリも置かれるため、古い版の削除は自分の PREFIX だけに限定する。
-var CACHE='memo-integrated-v0.25';
+var CACHE='memo-integrated-v0.26';
 var PREFIX='memo-integrated-v';
 var FILES=["./", "./index.html", "./manifest.json", "./apple-touch-icon.png"];
 self.addEventListener('install',function(e){

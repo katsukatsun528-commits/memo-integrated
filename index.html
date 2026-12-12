@@ -112,7 +112,7 @@ main{padding:10px 12px}
 <script>
 (function(){
 'use strict';
-var VERSION='v0.25', VDATE='2026-12-11';
+var VERSION='v0.26', VDATE='2026-12-12';
 var KEY='memo_integrated_v2', META='memo_integrated_meta';
 var MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -146,19 +146,15 @@ var DONEV={status:['完了'],ringi_result:['決裁','棄却']};
 var TAGS={
   shodan:{label:'商談',icon:'🤝',keys:['vendor','project']},
   kikai:{label:'機械',icon:'⚙️',keys:['due']},
-  trouble:{label:'トラブル',icon:'🛠',keys:['date','status','vendor','action'],
-         labels:{date:'発生日時',vendor:'業者',action:'対応方法・日程など'}},
-  hosyu:{label:'保守',icon:'🔧',keys:['due','kind','vendor','status','action','quote','note'],
-         labels:{due:'対応予定日時',quote:'金額（円）'}},
-  kingaku:{label:'価格',icon:'💴',keys:['vendor','quote'],labels:{quote:'金額（円）'}},
   sagyo:{label:'作業',icon:'🧰',keys:['due','note'],labels:{due:'作業予定日'}},
   koji:{label:'工事',icon:'🏗',keys:['due','vendor','quote','note'],
-         labels:{due:'工事予定日時',vendor:'工事業者',quote:'工事金額（円）'}},
-  ringi:{label:'稟議案件',icon:'📑',keys:['ringi_date','vendor','quote','ringi_result','ringi_decided','note'],
-         labels:{vendor:'見積業者',quote:'見積金額（円）'}}
+         labels:{due:'工事予定日時',vendor:'工事業者',quote:'工事金額（円）'}}
 };
-var TAGORDER=['shodan','kikai','trouble','hosyu','kingaku','sagyo','koji','ringi'];
-var OPTS=[{id:'vm',label:'業者名・メーカー名',keys:['vendor','maker']},{id:'due',label:'期限',keys:['due']},{id:'plan',label:'予定日',keys:['plan']},{id:'date',label:'発生日',keys:['date']},{id:'quote',label:'見積価格',keys:['quote']},{id:'final',label:'最終価格',keys:['final']}];
+var REMOVED_TAGS={trouble:'トラブル',hosyu:'保守',kingaku:'価格',ringi:'稟議案件'};
+/* 別アプリ（対応履歴・価格履歴）へ分離した項目：新しい入力では出さない（値が入っている古いメモでは表示する） */
+var SEPARATED_F=['status','action','kind','date','ringi_date','ringi_result','ringi_decided'];
+var TAGORDER=['shodan','kikai','sagyo','koji'];
+var OPTS=[{id:'vm',label:'業者名・メーカー名',keys:['vendor','maker']},{id:'due',label:'期限',keys:['due']},{id:'plan',label:'予定日',keys:['plan']},{id:'quote',label:'見積価格',keys:['quote']},{id:'final',label:'最終価格',keys:['final']}];
 var SUGG_KEYS=['vendor','maker','store','kind'];
 var KIND_DEF=['電気工事','島設備','建築','空調','給排水','内装','その他'];
 var META_KEYS=['project','name','store','vendor','maker','person'];
@@ -267,6 +263,7 @@ function photosHTML(list){
 function normalizeItem(n){
   if(!n||typeof n!=='object')return null;
   if(!('body' in n)&&!('f' in n)&&!('tags' in n))return null;
+  var gone=(Array.isArray(n.tags)?n.tags:[]).filter(function(t,i,a){return REMOVED_TAGS[t]&&a.indexOf(t)===i;});
   var tags=(Array.isArray(n.tags)?n.tags:[]).filter(function(t,i,a){return TAGS[t]&&a.indexOf(t)===i;});
   var f={},mig=[];
   if(n.f&&typeof n.f==='object'){
@@ -284,6 +281,7 @@ function normalizeItem(n){
     done:!!n.done,doneAt:validISO(n.doneAt)?n.doneAt:null,createdAt:created,updatedAt:validISO(n.updatedAt)?n.updatedAt:created};
   if(it.done&&!it.doneAt)it.doneAt=it.updatedAt;
   mig.forEach(function(x){if(it.body.indexOf(x)<0)it.body+=(it.body?'\n':'')+x;});
+  if(gone.length){it.log.push({t:new Date().toISOString(),m:'分類「'+gone.map(function(t){return REMOVED_TAGS[t];}).join('・')+'」は別アプリへ分離したため、メモ（分類なし）にしました'});needResave=true;}
   migrate(it);
   if(!it.f.target){var mv=it.f.store||(it.tags.indexOf('kikai')>=0?it.f.maker:'');if(mv){it.f.target=mv;if(it.f.store)it.f.store='';else it.f.maker='';}}
   return it;
@@ -473,8 +471,6 @@ function reviewGroups(){
     var d10=f.due?String(f.due).slice(0,10):'';
     if(d10&&d10<t)g.over.push(it);
     else if(d10&&d10<=lims)g.soon.push(it);
-    else if(f.status==='保留'||f.ringi_result==='留保')g.hold.push(it);
-    else if(f.ringi_result==='未決'||f.ringi_result==='差戻')g.ringi.push(it);
   });
   var byDue=function(a,b){return String(a.f.due)<String(b.f.due)?-1:1;},byOld=function(a,b){return a.updatedAt<b.updatedAt?-1:1;};
   g.over.sort(byDue);g.soon.sort(byDue);g.hold.sort(byOld);g.ringi.sort(byOld);
@@ -482,7 +478,7 @@ function reviewGroups(){
 }
 function updateRevBtn(){
   var g=reviewGroups(),n=g.over.length+g.soon.length+g.hold.length+g.ringi.length,rb=$('revBtn');
-  if(n){rb.style.display='block';rb.textContent='📌 要確認 '+n+'件（期限切れ '+g.over.length+'・期限間近 '+g.soon.length+'・保留 '+g.hold.length+'・稟議待ち '+g.ringi.length+'）';}
+  if(n){rb.style.display='block';rb.textContent='📌 要確認 '+n+'件（期限切れ '+g.over.length+'・期限間近 '+g.soon.length+'）';}
   else rb.style.display='none';
 }
 var revState=null;
@@ -628,7 +624,7 @@ function renderOptRow(){
   function chip(tk,lb){return '<button type="button" class="chip" data-act="showAdd" data-k="'+tk+'">＋ '+esc(lb)+'</button>';}
   var sec=[['@summary','概要'],['@photo','添付（写真）'],['@log','経過メモ']].filter(function(x){return sh.indexOf(x[0])<0;}).map(function(x){return chip(x[0],x[1]);}).join('');
   var inCat=cat.filter(function(k){return FIELDS[k]&&sh.indexOf(k)<0;});
-  var others=Object.keys(FIELDS).filter(function(k){return k!=='summary'&&cat.indexOf(k)<0&&sh.indexOf(k)<0;});
+  var others=Object.keys(FIELDS).filter(function(k){return k!=='summary'&&SEPARATED_F.indexOf(k)<0&&cat.indexOf(k)<0&&sh.indexOf(k)<0;});
   var h='';
   if(sec)h+='<div class="secl">記入欄</div><div class="tagrow">'+sec+'</div>';
   if(inCat.length)h+='<div class="secl">この分類でよく使う項目</div><div class="tagrow">'+inCat.map(function(k){return chip(k,labelFor(k,formState.tags));}).join('')+'</div>';
@@ -1045,8 +1041,7 @@ addAlias(['稟議内容'],'@body');
 addAlias(['提出日'],'ringi_date');
 var TAGNAME={};
 (function(){
-  [['商談','shodan'],['価格','kingaku'],['金額','kingaku'],['見積','kingaku'],['見積り','kingaku'],['トラブル','trouble'],['障害','trouble'],
-   ['機械','kikai'],['保守','hosyu'],['メンテナンス','hosyu'],['稟議','ringi'],['稟議案件','ringi'],['工事','koji'],['作業','sagyo']].forEach(function(p){TAGNAME[normH(p[0])]=p[1];});
+  [['商談','shodan'],['機械','kikai'],['工事','koji'],['作業','sagyo']].forEach(function(p){TAGNAME[normH(p[0])]=p[1];});
 })();
 function truthyCell(c){
   var s=normW(c).trim().toLowerCase();
@@ -1170,15 +1165,6 @@ function sigOf(it,withDate){
 function recToItem(rec,defTag,defDone,idx,out){
   var tags=rec.tags.slice();if(!tags.length&&defTag)tags=[defTag];
   rec={log:rec.log||[],title:rec.title||'',created:rec.created,tags:rec.tags,body:rec.body,done:rec.done,attach:rec.attach,f:Object.assign({},rec.f),extra:rec.extra};
-  var rm=String(rec.body||'').match(/^\s*稟議\s*(決済|決裁|承認済?|済|棄却|否決|留保|保留|差戻し?|差し戻し?|申請中|提出中|中)?[\s:：、,，　]*/);
-  if(rm){
-    var w=rm[1]||'',res='未決';
-    if(/決済|決裁|承認|済/.test(w))res='決裁';else if(/棄却|否決/.test(w))res='棄却';else if(/留保|保留/.test(w))res='留保';else if(/差/.test(w))res='差戻';
-    tags=['ringi'];
-    if(!rec.f.ringi_result)rec.f.ringi_result=res;
-    if(!rec.f.ringi_date&&rec.created)rec.f.ringi_date=ymd(rec.created);
-    rec.body=rec.body.slice(rm[0].length).replace(/^\n+/,'');
-  }
   var allowed=keysFor(tags).concat(['summary']),f={},left=rec.extra.slice();
   var tgt=rec.f.store||'';delete rec.f.store;if(!tgt&&tags.indexOf('kikai')>=0&&rec.f.maker){tgt=rec.f.maker;delete rec.f.maker;}
   OPTS.forEach(function(g){g.keys.forEach(function(k){if(allowed.indexOf(k)<0)allowed.push(k);});});
@@ -1358,7 +1344,7 @@ function commitImport(){
 }
 
 /* ================= 振り分け ================= */
-var SORT_RULES=[['ringi',/稟議/],['trouble',/故障|不具合|トラブル|修理|異常|不良/],['koji',/工事|施工|改修|設置|取付|取り付け|増設/],['sagyo',/作業/],['hosyu',/保守|点検|メンテ|清掃|定期/],['kingaku',/見積|価格|金額|税込|税抜|円/],['kikai',/新台|入替|機械|台数|導入/],['shodan',/商談|打合せ|打ち合わせ|訪問|面談/]];
+var SORT_RULES=[['koji',/工事|施工|改修|設置|取付|取り付け|増設/],['sagyo',/作業/],['kikai',/新台|入替|機械|台数|導入/],['shodan',/商談|打合せ|打ち合わせ|訪問|面談/]];
 var sortState=null;
 function suggestCat(it){
   var txt=normW((it.body||'')+' '+Object.keys(it.f||{}).map(function(k){return it.f[k];}).join(' '));
@@ -1377,16 +1363,6 @@ function assignCat(it,t,replace){
       else if((F.t==='date'||F.t==='datetime')&&F.def==='today')it.f[k]=localYmd(it.createdAt);
     }
   });
-  if(t==='ringi'){
-    var rm=String(it.body||'').match(/^\s*稟議\s*(決済|決裁|承認済?|済|棄却|否決|留保|保留|差戻し?|差し戻し?|申請中|提出中|中)?[\s:：、,，　]*/);
-    if(rm){
-      var w=rm[1]||'',res='未決';
-      if(/決済|決裁|承認|済/.test(w))res='決裁';else if(/棄却|否決/.test(w))res='棄却';else if(/留保|保留/.test(w))res='留保';else if(/差/.test(w))res='差戻';
-      if(!it.f.ringi_result||it.f.ringi_result==='未決')it.f.ringi_result=res;
-      it.body=it.body.slice(rm[0].length).replace(/^\n+/,'');
-      if(resultDone(it.f)&&!it.done){it.done=true;it.doneAt=it.doneAt||new Date().toISOString();}
-    }
-  }
 }
 function sortTargets(){
   var q=normSearch($('sort_q')?$('sort_q').value:'').trim(),scope=$('sort_scope')?$('sort_scope').value:'memo';
@@ -1637,7 +1613,6 @@ function openCfgList(){
   TAGORDER.forEach(function(t){
     h+='<div class="btns"><button class="btn" data-act="cfgTag" data-t="'+t+'">'+TAGS[t].icon+' '+esc(TAGS[t].label)+'<span style="color:var(--sub);font-size:12px"> （'+TAGS[t].keys.length+'項目）</span></button></div>';
   });
-  h+='<div class="btns"><button class="btn" data-act="soptOpen">🔽 選択肢の設定（対応状況・稟議結果）</button></div>';
   h+='<div class="btns"><button class="btn del" data-act="cfgResetAll">すべて初期設定に戻す</button></div>';
   h+='<div class="btns"><button class="btn" data-close>閉じる</button></div>';
   openSheet(h);
@@ -1694,7 +1669,6 @@ function renderSopt(){
     });
     h+='<div class="microw" style="margin-top:6px"><input id="soadd_'+k+'" type="text" placeholder="新しい選択肢（例：業者待ち）" style="flex:1;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:16px"><button type="button" class="mic" data-act="soAdd" data-k="'+k+'" style="width:auto;padding:0 14px">追加</button></div>';
   });
-  h+='<div class="note">「保留」「留保」「未決」「差戻」は、要確認の一覧で使う名前です。名前を変えると、その一覧には出なくなります。</div>';
   h+='<div class="btns"><button class="btn pri" data-act="soSave">保存</button><button class="btn" data-act="soBack">戻る</button></div><div class="btns"><button class="btn del" data-act="soReset">選択肢を初期設定に戻す</button></div>';
   openSheet(h);
 }
@@ -1782,7 +1756,7 @@ function menu(){
     '<div class="note">データはこの端末のブラウザ内にだけ保存され、外部には送信されません。<br>保存量：約'+Math.round(usageChars/1000)+'KB ／ 最終バックアップ：'+(m.lastBackup?esc(fmtDTW(m.lastBackup)):'未実施')+'<br>保存先のおすすめ：iCloud Drive の「業務/バックアップ」。ファイル名に日付が入るので、古いものも残ります。</div>'+
     '<div class="btns"><button class="btn pri" data-act="export">💾 今すぐバックアップ（iCloudに保存）</button></div>'+
     (function(){var sn=getSnap();return sn?'<div class="btns"><button class="btn" data-act="snapUndo">↩ 直前の操作を取り消す（'+esc(sn.label||'')+' '+esc(fmtDTW(sn.t))+'）</button></div>':'';})()+
-    '<div class="btns"><button class="btn" data-act="revOpenMenu">📌 要確認（期限・保留・稟議待ち）</button></div>'+
+    '<div class="btns"><button class="btn" data-act="revOpenMenu">📌 要確認（期限）</button></div>'+
     '<div class="btns"><button class="btn" data-act="xlsxOpen">📊 Excelで一覧を作成</button></div>'+
     '<div class="btns"><button class="btn" data-act="sortOpen">🗂 振り分け（メモを種類ごとに仕分け）</button></div>'+
     '<div class="btns"><button class="btn" data-act="mdOpen">📝 Markdown書き出し（Obsidian用）</button></div>'+
